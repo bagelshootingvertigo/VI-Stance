@@ -57,10 +57,11 @@ bool air_command(const std::string& command) {
     auto next=g.air.config;bool reset_auto=false;
     if(command=="air_auto"){
         next.automatic=!next.automatic;
-        if(next.automatic && (!next.presets[next.moving].saved || !next.presets[next.stopped].saved))throw std::runtime_error("Save the selected moving and stopped presets first");
+        if(next.automatic && (!next.presets[next.moving].saved || !next.presets[next.stopped].saved || (next.parked>=0 && !next.presets[next.parked].saved)))throw std::runtime_error("Save the selected moving, stopped and Parked presets first");
         reset_auto=true;
     }else if(command=="air_moving"){for(int i=0;i<3;++i){next.moving=(next.moving+1)%3;if(!next.automatic || next.presets[next.moving].saved)break;}reset_auto=true;}
     else if(command=="air_stopped"){for(int i=0;i<3;++i){next.stopped=(next.stopped+1)%3;if(!next.automatic || next.presets[next.stopped].saved)break;}reset_auto=true;}
+    else if(command=="air_parked"){for(int i=0;i<4;++i){next.parked=(next.parked+2)%4-1;if(next.parked<0 || !next.automatic || next.presets[next.parked].saved)break;}reset_auto=true;}
     else if(command=="air_order_all")next.order=AirOrder::AllFour;
     else if(command=="air_order_front")next.order=AirOrder::FrontFirst;
     else if(command=="air_order_rear")next.order=AirOrder::RearFirst;
@@ -97,10 +98,13 @@ void tick_air_vehicle(AirVehicle& air,GeometryBinding& geometry,Profile& profile
     const vise::game::NativeInvoker inv(g.host);
     if(air.config.automatic && applied){
         const auto speed=inv.try_call<float>(vise::natives::ENTITY::GET_ENTITY_SPEED,observation.handle);
-        if(speed && std::isfinite(*speed) && *speed>=0){air.speed=*speed;
-            if(const auto state=air.automatic.update(*speed,dt)) {
-                const int slot=*state==AirMotion::Moving?air.config.moving:air.config.stopped;
-                if(air.config.presets[slot].saved)start_air_preset(air,profile,observation,slot,false);
+        const auto engine=air.config.parked>=0?inv.try_call<bool>(vise::natives::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING,observation.handle):std::optional<bool>{true};
+        if(speed && std::isfinite(*speed) && *speed>=0)air.speed=*speed;
+        // Missing native results are unknown, never an engine-off signal.
+        if(engine && ((!*engine && air.config.parked>=0) || (speed && std::isfinite(*speed) && *speed>=0))){
+            if(const auto state=air.automatic.update(speed?*speed:std::numeric_limits<double>::quiet_NaN(),dt,*engine)) {
+                const int slot=*state==AirMotion::Parked?air.config.parked:*state==AirMotion::Moving?air.config.moving:air.config.stopped;
+                if(slot>=0 && air.config.presets[slot].saved)start_air_preset(air,profile,observation,slot,false);
             }
         }
     }

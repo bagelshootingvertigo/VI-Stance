@@ -10,7 +10,7 @@ Profile with_stance(Profile p,const Stance& s) noexcept {
     return p;
 }
 void validate_airfit(const AirConfig& c) {
-    if(c.duration_ms<250 || c.duration_ms>10000 || c.moving<0 || c.moving>2 || c.stopped<0 || c.stopped>2 || int(c.order)<0 || int(c.order)>2)throw std::invalid_argument("Invalid Airfit settings");
+    if(c.duration_ms<250 || c.duration_ms>10000 || c.moving<0 || c.moving>2 || c.stopped<0 || c.stopped>2 || c.parked<-1 || c.parked>2 || int(c.order)<0 || int(c.order)>2)throw std::invalid_argument("Invalid Airfit settings");
     for(const auto& p:c.presets)for(unsigned i=0;i<6;++i)if(!std::isfinite(p.values[i]) || std::abs(p.values[i])>(i%3==1?150:200))throw std::invalid_argument("Airfit preset outside stance bounds");
     for(int reference:c.native_reference_mm)if(reference<-1000 || reference>1000)throw std::invalid_argument("Invalid native height reference");
 }
@@ -36,10 +36,13 @@ bool AirTransition::advance(double dt) noexcept {
     }
     if(time_>=duration_){active_=false;current_=target_;}return true;
 }
-std::optional<AirMotion> AirAutomatic::update(double speed,double dt) noexcept {
-    if(!std::isfinite(speed) || speed<0 || !std::isfinite(dt) || dt<0)return {};
+std::optional<AirMotion> AirAutomatic::update(double speed,double dt,bool engine_running) noexcept {
+    if(!std::isfinite(dt) || dt<0 || (engine_running && (!std::isfinite(speed) || speed<0)))return {};
     AirMotion next=state_;
-    if(speed>2.0/3.6){next=AirMotion::Moving;stopped_time_=0;}
+    if(!engine_running){next=AirMotion::Parked;stopped_time_=0;}
+    // Restart must leave Parked even inside the normal speed dead band.
+    else if(state_==AirMotion::Parked){next=speed>2.0/3.6?AirMotion::Moving:AirMotion::Stopped;stopped_time_=0;}
+    else if(speed>2.0/3.6){next=AirMotion::Moving;stopped_time_=0;}
     else if(speed<0.5/3.6){stopped_time_+=std::min(dt,0.1);if(stopped_time_>=2.0)next=AirMotion::Stopped;}
     else stopped_time_=0;
     if(next==state_)return {};

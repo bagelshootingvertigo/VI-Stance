@@ -24,9 +24,10 @@ ProfileStore preset_store(const std::filesystem::path& home,int slot){if(slot<0 
 }
 AirConfig AirfitStore::load(const VehicleIdentity& identity) const {
     AirConfig c;const auto key=profile_key(identity);const auto f=read_fields(home_/"vehicles"/key);
-    if(f){const bool reference=f->contains("reference_set"),legacy_sound=f->contains("sound");
-        if(f->size()!=7u+(reference?3u:0u)+(legacy_sound?1u:0u) || f->at("schema")!="1" || f->at("identity")!=key)throw std::runtime_error("Airfit settings identity/schema mismatch");
+    if(f){const bool reference=f->contains("reference_set"),legacy_sound=f->contains("sound"),parked=f->contains("parked");
+        if(f->size()!=7u+(reference?3u:0u)+(legacy_sound?1u:0u)+(parked?1u:0u) || f->at("schema")!="1" || f->at("identity")!=key)throw std::runtime_error("Airfit settings identity/schema mismatch");
         c.automatic=boolean(*f,"automatic");if(legacy_sound)(void)boolean(*f,"sound");
+        if(parked){const int slot=number(*f,"parked");if(slot<0 || slot>3)throw std::runtime_error("Invalid Parked preset");c.parked=slot-1;}
         c.moving=number(*f,"moving")-1;c.stopped=number(*f,"stopped")-1;c.duration_ms=number(*f,"duration_ms");c.order=static_cast<AirOrder>(number(*f,"order"));
         if(reference){c.reference_set=boolean(*f,"reference_set");c.native_reference_mm={number(*f,"native_front_mm"),number(*f,"native_rear_mm")};}}
     for(int i=0;i<3;++i)if(const auto p=preset_store(home_,i).load(identity))c.presets[i]={true,stance_of(*p)};
@@ -37,7 +38,7 @@ void AirfitStore::save_preset(const VehicleIdentity& identity,int slot,const Sta
 }
 void AirfitStore::save_settings(const VehicleIdentity& identity,const AirConfig& c) const {
     validate_airfit(c);const auto key=profile_key(identity);
-    atomic_write_configuration(home_/"vehicles"/key,"schema=1\nidentity="+key+"\nautomatic="+std::to_string(c.automatic)+"\nmoving="+std::to_string(c.moving+1)+"\nstopped="+std::to_string(c.stopped+1)+"\nduration_ms="+std::to_string(c.duration_ms)+"\norder="+std::to_string(int(c.order))+"\nreference_set="+std::to_string(c.reference_set)+"\nnative_front_mm="+std::to_string(c.native_reference_mm[0])+"\nnative_rear_mm="+std::to_string(c.native_reference_mm[1])+"\n");
+    atomic_write_configuration(home_/"vehicles"/key,"schema=1\nidentity="+key+"\nautomatic="+std::to_string(c.automatic)+"\nmoving="+std::to_string(c.moving+1)+"\nstopped="+std::to_string(c.stopped+1)+"\nparked="+std::to_string(c.parked+1)+"\nduration_ms="+std::to_string(c.duration_ms)+"\norder="+std::to_string(int(c.order))+"\nreference_set="+std::to_string(c.reference_set)+"\nnative_front_mm="+std::to_string(c.native_reference_mm[0])+"\nnative_rear_mm="+std::to_string(c.native_reference_mm[1])+"\n");
 }
 AirBindings AirfitStore::load_bindings() const {
     AirBindings result{};const auto f=read_fields(home_/"bindings.ini");if(!f)return result;

@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.8.1-alpha.1 — Parked / engine-off preset
+
+- Add a per-vehicle Parked preset selector (Off or slot 1/2/3) to Airfit automatic mode.
+- Detect actual engine state; engine off takes priority over speed classification.
+- Restore Stopped/Moving on engine restart, with the same smooth/ordered transitions.
+- Continue Parked detection and animation on tracked vehicles after exit.
+- Preserve manual priority until the next real engine/movement-state change.
+- Treat unavailable engine reads as unknown, not as engine off.
+- Read existing settings with Parked disabled by default; save its optional slot key.
+- Extend the 512-byte UI snapshot to protocol 4 with Parked slot and actual mode.
+- Leave GTA VI save synchronization out of this release; local persistence is unchanged.
+- Ten CPU suites and official Luau/UI integration cover the engine-off/restart flow.
+
+
 ## v0.8.0-alpha.1 — Airfit presets, automatic stance and mouse controls
 
 - Add **Airfit**: three presets per model+plate, containing front/rear height,

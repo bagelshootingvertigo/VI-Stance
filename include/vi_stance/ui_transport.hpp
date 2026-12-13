@@ -27,7 +27,7 @@ struct UiState {
     std::array<std::uint32_t,4> visual_stats{};
     AirConfig air{};AirBindings bindings{};
     bool air_transition{},air_manual{};
-    int air_selected{},air_capture{},air_progress{},air_speed{};
+    int air_selected{},air_capture{},air_progress{},air_speed{},air_motion{};
     UiPointer pointer{};
 };
 class UiTransport {

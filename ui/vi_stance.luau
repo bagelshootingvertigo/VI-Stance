@@ -178,7 +178,7 @@ local airActions = {
     "air_apply_1", "air_save_1", "air_bind_1", "air_unbind_1",
     "air_apply_2", "air_save_2", "air_bind_2", "air_unbind_2",
     "air_apply_3", "air_save_3", "air_bind_3", "air_unbind_3",
-    "air_auto", "air_moving", "air_stopped", "air_order_front", "air_order_rear", "air_order_all",
+    "air_auto", "air_moving", "air_stopped", "air_parked", "air_order_front", "air_order_rear", "air_order_all",
     "air_faster", "air_slower",
 }
 local selectable = #rows + #actions + #airActions
@@ -192,7 +192,7 @@ local function snapshot()
     if not bytes then return nil end
     local revision = buffer.readu32(bytes, 0)
     if revision % 2 ~= 0 or buffer.readu32(bytes, 4) ~= 0x56535436
-        or buffer.readu32(bytes, 8) ~= 3 or textAt(bytes, 52, 16) ~= SESSION then
+        or buffer.readu32(bytes, 8) ~= 4 or textAt(bytes, 52, 16) ~= SESSION then
         return nil
     end
     local after = vise.memory.read(ADDRESS, 4)
@@ -208,7 +208,7 @@ local function snapshot()
         order = buffer.readi32(bytes, 260),
         duration = buffer.readi32(bytes, 264), moving = buffer.readi32(bytes, 268), stopped = buffer.readi32(bytes, 272),
         active = buffer.readi32(bytes, 276), mask = buffer.readu32(bytes, 280), capture = buffer.readi32(bytes, 284),
-        progress = buffer.readi32(bytes, 288), speed = buffer.readi32(bytes, 292), binds = {}, presets = {}}
+        progress = buffer.readi32(bytes, 288), speed = buffer.readi32(bytes, 292), parked = buffer.readi32(bytes, 432), motion = buffer.readi32(bytes, 436), binds = {}, presets = {}}
     for i = 1, 3 do
         air.binds[i] = {buffer.readi32(bytes, 368 + (i - 1) * 8), buffer.readi32(bytes, 372 + (i - 1) * 8)}
         air.presets[i] = {}
@@ -395,10 +395,13 @@ local function drawAirfit()
         airButton("Clear bind", "air_unbind_" .. i)
     end
     if air.capture > 0 then panel.text("Preset " .. air.capture .. ": press a key; Ctrl/Shift/Alt allowed. Escape cancels.") end
-    local _, autoChanged = panel.checkbox((airSelected("air_auto") and "> " or "") .. "Automatic stop / moving##air_auto", air.automatic)
+    local _, autoChanged = panel.checkbox((airSelected("air_auto") and "> " or "") .. "Automatic stop / moving / parked##air_auto", air.automatic)
     if autoChanged then enqueue("air_auto") end
     airButton("Moving: Preset " .. air.moving, "air_moving"); panel.same_line()
     airButton("Stopped: Preset " .. air.stopped, "air_stopped")
+    airButton(air.parked > 0 and "Parked: Preset " .. air.parked or "Parked: Off", "air_parked")
+    panel.text("Parked: engine off. Off keeps the existing stop / moving behavior.")
+    if air.automatic then panel.text("State: " .. (({[0]="Waiting for vehicle state",[1]="Stopped",[2]="Moving",[3]="Parked (engine off)"})[air.motion] or "Unknown")) end
     panel.text("Transition order:")
     airButton((air.order == 1 and "[x] " or "[ ] ") .. "Front first", "air_order_front"); panel.same_line()
     airButton((air.order == 2 and "[x] " or "[ ] ") .. "Rear first", "air_order_rear"); panel.same_line()
@@ -406,7 +409,7 @@ local function drawAirfit()
     panel.text(string.format("Total transition time: %.2f s", air.duration / 1000))
     airButton("Duration -", "air_faster"); panel.same_line(); airButton("Duration +", "air_slower")
     if air.transition then panel.text(string.format("Transition: %d%%", math.floor(air.progress / 10)))
-    elseif air.manual and air.automatic then panel.text("Manual override until the next stop / moving change.") end
+    elseif air.manual and air.automatic then panel.text("Manual override until the next movement / engine state change.") end
 end
 
 vise.ui.on_hud(function()
@@ -416,7 +419,7 @@ vise.ui.on_hud(function()
     panel.push_color("border", 0.14, 0.64, 0.83, 0.9)
     panel.push_color("button", 0.08, 0.19, 0.27, 1)
     panel.push_color("button_hover", 0.12, 0.42, 0.58, 1)
-    panel.window("VI-Stance 0.8.0-alpha.1", function()
+    panel.window("VI-Stance 0.8.1-alpha.1", function()
         if not state.online then panel.text("VI-Stance is not ready.")
         elseif not state.selected then panel.text("Enter a supported four-wheel car.")
         else

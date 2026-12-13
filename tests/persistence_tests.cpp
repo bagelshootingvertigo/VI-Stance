@@ -14,6 +14,7 @@ struct SimulatedCar {
     unsigned generation{},bound_generation{};
     unsigned binds{},writes{};
     float speed{};
+    bool engine_running=true,engine_readable=true;
     int native_secondary{};double world_height{};
 };
 std::map<std::uint64_t,SimulatedCar> cars;
@@ -34,6 +35,7 @@ vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx) {
     }
     if(hash==vise::natives::PHYSICS::ACTIVATE_PHYSICS) return VISE_OK;
     if(hash==vise::natives::ENTITY::GET_ENTITY_SPEED){ctx->returns[0]=std::bit_cast<std::uint32_t>(cars[ctx->args[0]].speed);return VISE_OK;}
+    if(hash==vise::natives::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING){const auto& car=cars[ctx->args[0]];if(!car.engine_readable)return VISE_ERR_UNAVAILABLE;ctx->returns[0]=car.engine_running;return VISE_OK;}
     if(hash==vise::natives::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS) {ctx->returns[0]=switching;return VISE_OK;}
     if(hash==vise::natives::PLAYER::GET_PLAYERS_LAST_VEHICLE) {ctx->returns[0]=last_vehicle;return VISE_OK;}
     if(hash==vise::natives::ENTITY::DOES_ENTITY_EXIST) {
@@ -201,6 +203,24 @@ int main() {
         cars[6].speed=0;cars[6].native_secondary=0;for(int i=0;i<90;++i)on_tick(nullptr,.05);
         check(cars[6].value==preset1 && !g.air.automatic.manual(),"Stopped state failed to release manual override");
         check(cars[6].world_height==preset1.front_height_mm,"Native stopped offset changed the saved stance");
+        g.pending.front_height_mm=-120;g.pending.rear_height_mm=-100;apply_pending();air_command("air_save_3");const auto preset3=g.pending;
+        air_command("air_parked");air_command("air_parked");air_command("air_parked");
+        check(g.air.config.parked==2 && g.air_store->load({999,"AIR TEST"}).parked==2,"Parked selector was not persisted");
+        cars[6].speed=2;for(int i=0;i<45;++i)on_tick(nullptr,.05);
+        check(cars[6].value==preset2,"Engine-running vehicle did not use moving mode");
+        cars[6].engine_readable=false;for(int i=0;i<45;++i)on_tick(nullptr,.05);
+        check(cars[6].value==preset2 && g.air.automatic.state()==AirMotion::Moving,"Unavailable engine native was treated as engine off");
+        cars[6].engine_readable=true;cars[6].engine_running=false;on_tick(nullptr,.05);
+        check(g.air.automatic.state()==AirMotion::Parked && g.air.transition.active() && cars[6].value!=preset3,"Engine-off preset was not a smooth transition");
+        occupied=0;for(int i=0;i<55;++i)on_tick(nullptr,.05);
+        check(cars[6].value==preset3,"Parked transition stopped after leaving the vehicle");
+        cars[6].engine_running=true;cars[6].speed=0;for(int i=0;i<55;++i)on_tick(nullptr,.05);
+        check(cars[6].value==preset1,"Restart at rest did not return to stopped preset");
+        cars[6].speed=2;for(int i=0;i<55;++i)on_tick(nullptr,.05);
+        check(cars[6].value==preset2,"Restart did not recover moving preset");
+        occupied=6;step();air_command("air_parked");check(g.air.config.parked==-1,"Parked selector did not cycle back to Off");
+        cars[6].engine_running=false;for(int i=0;i<45;++i)on_tick(nullptr,.05);
+        check(cars[6].value==preset2,"Disabled Parked changed existing automatic behavior");
         g.air_queue.push_back(g.selection.stamp(std::string("air_apply_2")));make_car(7,111,"AIROTHER");occupied=7;on_tick(nullptr,.05);
         check(g.air.selected==-1 && g.feedback.find("ignored")!=std::string::npos,"Stale Airfit action affected another vehicle");
         g.air_store->erase({999,"AIR TEST"});g.air_store.reset();

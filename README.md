@@ -1,5 +1,17 @@
 # VI-Stance
 
+## v0.8.1-alpha.1 — Parked / engine-off preset
+
+Airfit automatic mode gains **Parked: Off / Preset 1 / 2 / 3**. A configured
+Parked preset takes priority while the engine is off, including on tracked cars
+after exit. Restarting restores the stopped/moving preset through the existing
+smooth transition. Parked defaults to Off for existing settings. Enable
+**Automatic stop / moving / parked** to use the configured slot.
+
+GTA VI save synchronization is **not included**; profiles and presets retain
+their existing local storage. Plugin and UI template must be updated together.
+See [Airfit settings](docs/airfit.md) for engine-state and persistence details.
+
 ## v0.8.0-alpha.1 — Airfit presets and mouse UI
 
 **Airfit** adds three per-vehicle presets for front/rear ride height, camber and
@@ -69,7 +81,7 @@ The current bootstrap uses the standard `plugins/` and `scripts/` runner layout.
 2. If you installed v0.5's modified menu, **restore the official VISE Menu**
    from VISE's own release or your original backup. Keep its personal settings.
 3. Install VISE's official Luau plugin and enable the settings above.
-4. Extract `VI-Stance-v0.8.0-alpha.1-windows-x64.zip` into the runner executable
+4. Extract `VI-Stance-v0.8.1-alpha.1-windows-x64.zip` into the runner executable
    directory, normally `Larp/bin/`.
 5. Launch normally and press **F6** to open VI-Stance.
 

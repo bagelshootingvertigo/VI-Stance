@@ -21,7 +21,7 @@ currently inferred from VISE configuration.
 Status is a fixed 512-byte backend-owned snapshot read with the official checked
 `vise.memory.read` API. A revision counter surrounds writes. The UI accepts only
 matching even revisions, magic/version and session, avoiding mixed-frame values.
-Snapshot protocol **3** retains the original six i32 values at offsets 20–40 and
+Snapshot protocol **4** retains the original six i32 values at offsets 20–40 and
 adds front diameter, front wheel width, rear diameter and rear wheel width at
 224, 228, 232 and 236 respectively. Feedback ends at byte 223; total size remains
 512 bytes. The plugin and UI template must be updated together.
@@ -34,6 +34,9 @@ Three six-value presets occupy 296–367; global key/modifier bindings occupy
 368–391. Pointer state occupies 392–431: flags (supported/foreground/Ctrl/left),
 client coordinates and size, press/release serials, press origin and cumulative
 wheel units. Coordinates use the same client-pixel space as official HUD drawing.
+Offsets 432/436 store the Parked slot (0=Off, 1..3=preset) and actual automatic
+state (0=Unknown, 1=Stopped, 2=Moving, 3=Parked). Total size stays 512 bytes.
+Plugin and UI must be updated together.
 No vehicle pointer is exposed. Airfit vehicle actions carry the same
 selection generation as existing commands; global key configuration is session-bound.
 Vehicle state is copied to the UI on script ticks; render callbacks use cached

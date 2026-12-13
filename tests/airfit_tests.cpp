@@ -2,6 +2,7 @@
 #include <chrono>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 using namespace vi_stance;
@@ -35,17 +36,33 @@ int main(){try{
     check(automatic.update(1,.1)==AirMotion::Moving && !automatic.manual(),"Movement did not release manual override");
     for(int i=0;i<30;++i)check(!automatic.update(.3,.1),"Hysteresis flapped at low speed");
     automatic.reset();automatic.manual_override();for(int i=0;i<30;++i)check(!automatic.update(0,.1),"Initial classification defeated manual preset");
+    automatic.reset();check(automatic.update(2,.05)==AirMotion::Moving,"Moving setup failed");
+    automatic.manual_override();
+    check(automatic.update(2,.05,false)==AirMotion::Parked && !automatic.manual(),"Engine off did not take priority over moving/manual state");
+    check(!automatic.update(0,.05,false),"Parked state restarted every frame");
+    automatic.manual_override();check(!automatic.update(0,.05,false) && automatic.manual(),"Parked defeated a later manual choice");
+    check(automatic.update(.3,.05,true)==AirMotion::Stopped && !automatic.manual(),"Engine restart left Parked stuck in the speed dead band");
+    check(automatic.update(std::numeric_limits<double>::quiet_NaN(),.05,false)==AirMotion::Parked,"Engine-off detection wrongly required speed");
+    check(automatic.update(2,.05,true)==AirMotion::Moving,"Restart while moving did not restore moving mode");
     Temp temp{std::filesystem::temp_directory_path()/("vi-stance-airfit-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))};
     AirfitStore store(temp.p);VehicleIdentity a{123,"AIR A"},b{123,"AIR B"};
     check(!store.load(a).presets[0].saved && !std::filesystem::exists(temp.p),"Default load wrote files");
     store.save_preset(a,0,target);auto c=store.load(a);check(c.presets[0].saved && c.presets[0].values==target && !c.presets[1].saved,"Three-slot storage lost preset identity");
-    c.automatic=true;c.order=AirOrder::RearFirst;c.duration_ms=3500;c.reference_set=true;c.native_reference_mm={40,25};store.save_settings(a,c);
+    c.automatic=true;c.order=AirOrder::RearFirst;c.duration_ms=3500;c.reference_set=true;c.native_reference_mm={40,25};c.parked=2;store.save_settings(a,c);
     const auto loaded=store.load(a);check(loaded.automatic && loaded.duration_ms==3500 && loaded.order==AirOrder::RearFirst && !store.load(b).presets[0].saved,"Per-car settings leaked");
     check(loaded.reference_set && loaded.native_reference_mm==c.native_reference_mm,"Native suspension reference was not persisted");
+    check(loaded.parked==2 && store.load(b).parked==-1,"Parked slot persistence/default mismatch");
+    const auto settings=temp.p/"vehicles"/profile_key(a);
+    std::ifstream legacy_in(settings,std::ios::binary);std::string legacy{std::istreambuf_iterator<char>(legacy_in),{}};legacy_in.close();
+    legacy.erase(legacy.find("parked=3\n"),9);
+    {std::ofstream old(settings,std::ios::binary);old<<legacy;}
+    const auto old=store.load(a);check(old.parked==-1 && old.automatic && old.presets[0].saved && old.native_reference_mm==c.native_reference_mm,"Pre-Parked config failed compatibility load");
+    store.save_settings(a,c);
     AirBindings bindings={AirBinding{65,1},AirBinding{66,2},AirBinding{67,4}};store.save_bindings(bindings);check(store.load_bindings()==bindings,"Binding round trip failed");
     bindings[1]=bindings[0];reject([&]{store.save_bindings(bindings);});bindings[1]={0x75,0};reject([&]{store.save_bindings(bindings);});
     check(store.load_bindings()[1]==AirBinding{66,2},"Rejected binding overwrote valid file");
     auto invalid=c;invalid.duration_ms=0;reject([&]{store.save_settings(a,invalid);});invalid=c;invalid.presets[0].values[1]=151;reject([&]{store.save_settings(a,invalid);});
+    invalid=c;invalid.parked=3;reject([&]{store.save_settings(a,invalid);});
     store.erase(a);check(!store.load(a).presets[0].saved && !store.load(a).automatic,"Delete left Airfit state active");
     check(store.load_bindings()[0]==AirBinding{65,1},"Deleting a car erased global bindings");
     std::cout<<"PASS: six-value presets, sequence/retarget/endpoints, auto delay/hysteresis/manual override, atomic per-car presets and global binds\n";

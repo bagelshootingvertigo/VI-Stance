@@ -9,7 +9,7 @@ import zipfile
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--version', default='v0.8.0-alpha.1')
+parser.add_argument('--version', default='v0.8.1-alpha.1')
 parser.add_argument('--binary', type=Path, default=root/'build/Release/vi-stance.asi')
 parser.add_argument('--out', type=Path, default=root/'dist')
 args = parser.parse_args()

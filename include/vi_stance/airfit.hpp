@@ -10,7 +10,7 @@ struct AirConfig {
     std::array<AirPreset,3> presets{};
     bool automatic{},reference_set{};
     std::array<int,2> native_reference_mm{};
-    int moving=1,stopped=0,duration_ms=2000;
+    int moving=1,stopped=0,parked=-1,duration_ms=2000; // parked -1: disabled
     AirOrder order=AirOrder::AllFour;
 };
 struct AirBinding {int key{},modifiers{};bool operator==(const AirBinding&) const=default;};
@@ -33,10 +33,10 @@ private:
     AirOrder order_{};
     bool active_{},front_{},rear_{};
 };
-enum class AirMotion { Unknown, Stopped, Moving };
+enum class AirMotion { Unknown, Stopped, Moving, Parked };
 class AirAutomatic {
 public:
-    std::optional<AirMotion> update(double speed_mps,double dt) noexcept;
+    std::optional<AirMotion> update(double speed_mps,double dt,bool engine_running=true) noexcept;
     void reset() noexcept {state_=AirMotion::Unknown;stopped_time_=0;manual_=false;}
     void manual_override() noexcept {manual_=true;}
     bool manual() const noexcept{return manual_;}

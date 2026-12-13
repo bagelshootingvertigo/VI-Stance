@@ -1,4 +1,4 @@
-# Airfit — v0.8.0-alpha.1
+# Airfit — v0.8.1-alpha.1
 
 Airfit and mouse UI clicks were validated in game by the maintainer. CPU suites
 and the official Luau integration fixture pass. The final Ctrl/F6 camera fix
@@ -38,16 +38,22 @@ The continuous path does not resize collision cylinders or reset spring/contact
 caches every frame. It reuses validated per-wheel height/rig transforms and
 original baselines. Existing wheel sizing/collision maintenance remains separate.
 
-## Automatic stopped / moving mode
+## Automatic stopped / moving / Parked mode
 
 Choose moving and stopped preset slots, save them, then enable **Automatic stop /
-moving**. The checkbox cannot enable with an empty selected slot. While enabled,
-slot cycling skips empty presets.
+moving / parked**. **Parked: Off** preserves the original two-state behavior.
+Choose **Parked: Preset 1/2/3** to enable the engine-off preset for that vehicle.
+The checkbox cannot enable with an empty selected slot (including Parked when
+configured). While enabled, slot cycling skips empty presets; Off remains available.
 
+- Parked: engine is off, regardless of speed; this takes priority over stopped/moving.
+- Restarting: immediately return to Moving above 2 km/h, otherwise Stopped.
+  The selected duration/axle order still makes the resulting stance transition smooth.
 - Moving: above 2 km/h.
 - Stopped: below 0.5 km/h for 2 seconds.
 - Between thresholds, retain the previous state to prevent oscillation.
-- A manual preset takes priority until the next real movement-state change.
+- A manual preset takes priority until the next real engine/movement-state change.
+- An unavailable engine result is unknown: it never triggers Parked or fabricates a restart.
 - A tracked car can finish its transition and use automatic mode after exit.
 - Character switches pause processing; missing/replaced geometry is guarded.
 
@@ -78,7 +84,9 @@ camera motion, then release Ctrl to resume UI control. Gameplay actions remain l
 The original `profiles/` files remain schema 4 and compatible. Airfit uses a
 separate `plugins/vi-stance/airlift/` tree. The directory retains its legacy
 spelling for compatibility; the feature is named **Airfit**. Existing local
-development presets and binds are read in place, with no migration or reset:
+development presets and binds are read in place, with no migration or reset.
+Vehicle settings gain optional `parked=0` (Off), or `1/2/3`. Old files load
+with Off and are not rewritten until an explicit settings/save action:
 
 ```text
 airlift/

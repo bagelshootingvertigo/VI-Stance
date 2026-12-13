@@ -13,6 +13,7 @@
 #include <cmath>
 #include <deque>
 #include <iomanip>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -141,6 +142,7 @@ void publish_ui(bool online=true) noexcept {
         state.air=g.air.config;state.bindings=g.air_bindings;state.air_transition=g.air.transition.active();
         state.air_manual=g.air.automatic.manual();state.air_selected=g.air.selected+1;state.air_capture=g.air_capture+1;
         state.air_progress=static_cast<int>(g.air.transition.progress()*1000);state.air_speed=static_cast<int>(g.air.speed*360);
+        state.air_motion=static_cast<int>(g.air.automatic.state());
 
         const auto visual=wheel_visual_stats();state.visual_stats={visual.calls,visual.commands,visual.scaled,visual.invalid};
         if(g.identity){state.plate=g.identity->plate;state.model=g.identity->model;}
@@ -476,7 +478,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         if (const auto rc=api.check();rc!=VISE_OK) return rc;
         if (!api.has_capability("script_tick")) return VISE_ERR_NOT_SUPPORTED;
         if (g.host) return VISE_ERR_ALREADY_REGISTERED;
-        if (const auto rc=vise::fill_info(info,"vi-stance","0.8.0-alpha.1","TeamX");rc!=VISE_OK) return rc;
+        if (const auto rc=vise::fill_info(info,"vi-stance","0.8.1-alpha.1","TeamX");rc!=VISE_OK) return rc;
         g.home=module_home(); g.store=std::make_unique<ProfileStore>(g.home/"profiles");
         g.air_store=std::make_unique<AirfitStore>(g.home/"airlift");
         try{g.air_bindings=g.air_store->load_bindings();}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}
