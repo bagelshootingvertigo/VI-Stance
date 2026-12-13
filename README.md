@@ -1,17 +1,27 @@
 # VI-Stance
 
-## v0.7.1-alpha.1 — wheel sizing and suspension fix
+## v0.8.0-alpha.1 — Airfit presets and mouse UI
 
-Visible wheel resizing and physical collision dimensions are now synchronized.
-The wheel's own collision cylinder is resized without scaling the suspension
-frame, fixing the high-position suspension lock observed in development builds.
-The corrected version was validated in game by the maintainer, including the
-previously problematic larger wheel sizes.
+**Airfit** adds three per-vehicle presets for front/rear ride height, camber and
+track width. Save a stance to Preset 1/2/3, then apply it from the UI or with
+your own configurable keyboard bindings. Wheel diameter and wheel thickness
+remain separate, non-preset settings.
 
-Front/rear diameter remains **75–120%** (maximum **+20%**); wheel width remains
-**75–150%**. Height and total track adjustment extend to **±200 mm**. The requested
-diameter cap is retained. Older valid oversized profiles load at 120% without
-rewriting their files. The F6 panel identifies `VI-Stance 0.7.1-alpha.1`.
+- Smooth transitions with **All four**, **Front first** or **Rear first**.
+- Configurable total transition time (0.25–10 s, default 2 s).
+- Optional automatic stopped/moving presets, with hysteresis and a stop delay.
+- Native stopped/moving suspension height is compensated instead of stacking
+  another height animation on top of Airfit.
+- F6 opens a clickable, scrollable panel. Hold **Ctrl** for camera movement;
+  release Ctrl to resume UI interaction. Gameplay actions remain locked.
+- Official VISE and runner files stay unchanged. No sound effect is included.
+
+Airfit and pointer clicks were tested in game by the maintainer. The latest F6
+window-chain correction for Ctrl camera has passed offline regression tests;
+its in-game confirmation is still pending. This remains an **alpha release**.
+
+See [Airfit behavior and storage](docs/airfit.md), [changelog](CHANGELOG.md) and
+[UI/input details](docs/ui.md). Existing profiles, presets and binds are retained.
 
 ## Features
 
@@ -22,8 +32,9 @@ rewriting their files. The F6 panel identifies `VI-Stance 0.7.1-alpha.1`.
 - Wheel diameter (entire rim + tire): **75–120%**, maximum **+20%**.
 - Wheel width (thickness): **75–150%**. Both use **1% steps**; RESET is **100%**.
 - Per-setting RESET affects only that value. Save/reload/reset-all/delete actions.
-- While the panel is open, runner gameplay keyboard, relative raw mouse and
-  XInput inputs are neutralized; UI navigation still reads unfiltered input.
+- While the panel is open, runner gameplay keyboard, mouse buttons/wheel and
+  XInput actions are neutralized. The mouse operates the UI by default; hold Ctrl
+  for camera motion. Navigation reads unfiltered input.
 - Live vehicle tracking after exit, guarded reference recovery, active-protagonist
   handling, retry of initial profile/binding failures and last-player-car discovery.
 - Schema 4 saves all ten settings. Existing schema 1/2/3 profiles remain compatible,
@@ -58,7 +69,7 @@ The current bootstrap uses the standard `plugins/` and `scripts/` runner layout.
 2. If you installed v0.5's modified menu, **restore the official VISE Menu**
    from VISE's own release or your original backup. Keep its personal settings.
 3. Install VISE's official Luau plugin and enable the settings above.
-4. Extract `VI-Stance-v0.7.1-alpha.1-windows-x64.zip` into the runner executable
+4. Extract `VI-Stance-v0.8.0-alpha.1-windows-x64.zip` into the runner executable
    directory, normally `Larp/bin/`.
 5. Launch normally and press **F6** to open VI-Stance.
 
@@ -90,13 +101,17 @@ or old fake/modified menu binaries into your installation.
 - **Left/Right / D-pad**: decrease/increase the selected setting (hold to repeat).
 - **Enter / gamepad A**: RESET the selected setting, or run the selected profile action.
 - **Ctrl+S**: save the current vehicle's profile.
+- **Mouse**: click UI buttons; **wheel**: scroll; **hold Ctrl**: camera.
+- **Save Preset 1/2/3**: save an Airfit slot. **Apply** or a configured bind recalls it.
 - Profile deletion requires a second confirmation.
 
 Keyboard/gamepad navigation is independent of the VISE trainer menu. Mouse
-interaction depends on the official overlay's input state; it has not been
-validated in-game. The game input lock does not modify MNK bindings or VISE
-components. F6 is reserved at the runner's message-dispatch boundary, preventing
-Larp's own F6 capture shortcut from toggling alongside our panel. Closing the
+clicks use the panel's own HUD hitboxes, without opening the trainer. Hold Ctrl
+for camera motion; release it to return to the panel. The mouse wheel scrolls
+the panel if it exceeds the window height. The game input lock does not modify
+MNK bindings or VISE components. F6 is reserved at the actual game window as
+well as the host import boundary, preventing the runner's capture shortcut
+from toggling alongside our panel. Closing the
 panel releases the lock, with Enter/Escape and A/B held through close drained
 until released. A short lease fails open if the UI stops sending heartbeats;
 missing render callbacks also close the panel and release gameplay.
@@ -131,14 +146,14 @@ Use Visual Studio 2022 C++ Build Tools, a Windows SDK and CMake 3.24+:
 .\Build.cmd
 ```
 
-Nine CPU suites cover profile parsing, selection, persistence/recovery, geometry
+Ten CPU suites cover profile parsing, selection, persistence/recovery, geometry
 and baseline math, plugin ABI without VISE Menu, the UI wire protocol and real
 import-slot input filtering/restoration/coexistence on a synthetic PE fixture.
 The actual shipped UI also passes a headless integration check against the
 **unmodified official Luau binary** and real backend command/tick logic with
 simulated cars: ten-row rendering, 0.1-degree/1% changes, independent RESET, acknowledgements,
 stale-car rejection, Save/Reload, open/close input leases, render-loss recovery and offline state.
-The new UI also passes against the official v0.4.0 Luau binary. A standalone rendered preview has
+The UI also passes against the official v0.4.0 and v0.5.0 Luau binaries. A standalone rendered preview has
 been inspected. Exact in-game mission transitions, input capture, display scaling
 and driving stability still need live confirmation.
 

@@ -36,11 +36,16 @@ int main(){
         UiTransport wire;wire.start(home);
         check(wire.session().size()==16 && std::filesystem::exists(fixture.path/"bin/scripts/vi_stance.luau"),"Script/session initialization");
         UiState state;state.selected=true;state.loaded=true;state.applied=true;state.generation=0x0123456789abcdefULL;
-        state.values={-50,10,20,40,-1,15,112,95,123,88};state.plate="WIRE 123";state.feedback="Saved";wire.publish(state);
+        state.values={-50,10,20,40,-1,15,112,95,123,88};state.plate="WIRE 123";state.feedback="Saved";
+        state.air.automatic=true;state.air.order=AirOrder::FrontFirst;state.air.presets[2]={true,{-25,-15,50,10,5,-20}};state.bindings[1]={66,3};state.air_capture=2;
+        state.pointer={3,7,7,120,240,1920,1080,110,230,-120};wire.publish(state);
         const auto read=[&](unsigned offset){std::uint32_t value{};std::memcpy(&value,wire.snapshot.body.data()+offset-4,4);return value;};
-        check(!(wire.snapshot.revision.load()&1) && read(4)==0x56535436 && read(8)==2 && read(12)==15,"Snapshot framing/flags");
+        check(!(wire.snapshot.revision.load()&1) && read(4)==0x56535436 && read(8)==3 && read(12)==15,"Snapshot framing/flags");
         check(read(224)==112 && read(228)==123 && read(232)==95 && read(236)==88,"Independent wheel dimensions wire fields/order");
+        check((read(256)&1) && read(260)==1 && read(280)==4 && read(284)==2 && read(376)==66 && read(380)==3,"Airfit controls/bindings wire layout mismatch");
+        check(static_cast<std::int32_t>(read(344))==-25 && static_cast<std::int32_t>(read(364))==-20,"Airfit preset six-value wire mapping mismatch");
         check(read(44)==0x89abcdef && read(48)==0x01234567,"Exact 64-bit generation halves");
+        check(read(392)==3 && read(396)==120 && read(408)==1080 && read(412)==7 && read(424)==230 && static_cast<int>(read(428))==-120,"Independent HUD pointer wire fields");
         check(static_cast<std::int32_t>(read(24))==-1,"Camber tenths wire units");
         const auto data=fixture.path/"bin/scripts/.data";std::filesystem::create_directories(data);
         unsigned writes=0;

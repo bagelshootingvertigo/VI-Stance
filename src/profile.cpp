@@ -271,11 +271,8 @@ std::optional<Profile> ProfileStore::load(const VehicleIdentity& identity) const
     return parse(text, normalized);
 }
 
-void ProfileStore::save(const VehicleIdentity& identity, const Profile& profile) const {
-    const auto normalized = normalize_identity(identity);
-    validate_profile(profile);
-    std::filesystem::create_directories(directory_);
-    const auto destination = path_for(normalized);
+void atomic_write_configuration(const std::filesystem::path& destination,const std::string& text) {
+    std::filesystem::create_directories(destination.parent_path());
     (void)ordinary_file_if_present(destination);
     static std::atomic<std::uint64_t> sequence{0};
 #ifdef _WIN32
@@ -286,7 +283,7 @@ void ProfileStore::save(const VehicleIdentity& identity, const Profile& profile)
     auto temporary = destination;
     temporary += ".tmp." + std::to_string(process) + "." + std::to_string(sequence.fetch_add(1));
     TemporaryFile cleanup{temporary};
-    write_exclusive(temporary, serialize(normalized, profile), cleanup.owned);
+    write_exclusive(temporary, text, cleanup.owned);
 #ifdef _WIN32
     if (!MoveFileExW(temporary.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), "Cannot replace profile; previous file retained");
@@ -294,6 +291,11 @@ void ProfileStore::save(const VehicleIdentity& identity, const Profile& profile)
 #else
     std::filesystem::rename(temporary, destination);
 #endif
+}
+
+void ProfileStore::save(const VehicleIdentity& identity,const Profile& profile) const {
+    const auto normalized=normalize_identity(identity);validate_profile(profile);
+    atomic_write_configuration(path_for(normalized),serialize(normalized,profile));
 }
 
 bool ProfileStore::erase(const VehicleIdentity& identity) const {

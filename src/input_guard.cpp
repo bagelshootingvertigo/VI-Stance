@@ -12,11 +12,15 @@
 namespace vi_stance {namespace {
 std::atomic<std::uint64_t> deadline{0};
 std::atomic<bool> enabled{false};
+std::atomic<bool> camera_enabled{false};
+std::atomic<int> pointer_wheel{0};
 std::atomic<unsigned> drain_keys{0};
 std::array<std::atomic<unsigned>,4> drain_pad{};
-std::array<std::atomic<void*>,7> originals{};
+std::array<std::atomic<void*>,8> originals{};
+std::atomic<HWND> guarded_window{nullptr};
+std::atomic<WNDPROC> previous_window_proc{nullptr};
 bool locked() noexcept {const auto until=deadline.load(std::memory_order_acquire);return enabled.load(std::memory_order_acquire) && until && GetTickCount64()<until;}
-unsigned exit_bit(int key) noexcept {return key==VK_ESCAPE?1u:key==VK_RETURN?2u:key==VK_F6?4u:0u;}
+unsigned exit_bit(int key) noexcept {return key==VK_ESCAPE?1u:key==VK_RETURN?2u:key==VK_F6?4u:key==VK_LBUTTON?8u:key==VK_RBUTTON?16u:0u;}
 SHORT filter_key(int key,SHORT value) noexcept {
     if(key<0 || key>255)return value;
     if(locked())return 0;
@@ -38,7 +42,7 @@ BOOL WINAPI keyboard(PBYTE state) {
     const auto result=original?original(state):FALSE;
     if(result && state) {
         if(locked())std::memset(state,0,256);
-        else for(int key:{VK_ESCAPE,VK_RETURN,VK_F6}) if(!filter_key(key,static_cast<SHORT>(state[key]<<8)))state[key]=0;
+        else for(int key:{VK_ESCAPE,VK_RETURN,VK_F6,VK_LBUTTON,VK_RBUTTON}) if(!filter_key(key,static_cast<SHORT>(state[key]<<8)))state[key]=0;
     }
     return result;
 }
@@ -54,9 +58,11 @@ UINT WINAPI raw(HRAWINPUT input,UINT command,LPVOID data,PUINT size,UINT header)
     if(locked() && command==RID_INPUT && data && result!=static_cast<UINT>(-1) && result>=sizeof(RAWINPUTHEADER)) {
         auto* packet=static_cast<RAWINPUT*>(data);
         if(packet->header.dwType==RIM_TYPEMOUSE && result>=offsetof(RAWINPUT,data)+sizeof(RAWMOUSE)) {
-            // Do not turn absolute coordinates into a spurious top-left warp.
-            if(!(packet->data.mouse.usFlags&MOUSE_MOVE_ABSOLUTE))packet->data.mouse.lLastX=packet->data.mouse.lLastY=0;
+            // Cursor is the panel's by default. Ctrl temporarily gives only
+            // motion back to native mouse look; clicks/wheel never enter play.
+            if(!camera_enabled.load(std::memory_order_acquire))packet->data.mouse.lLastX=packet->data.mouse.lLastY=0;
             packet->data.mouse.usButtonFlags=packet->data.mouse.usButtonData=0;
+            packet->data.mouse.ulRawButtons=0;
         }else if(packet->header.dwType==RIM_TYPEKEYBOARD && result>=offsetof(RAWINPUT,data)+sizeof(RAWKEYBOARD)) {
             packet->data.keyboard={};packet->data.keyboard.Flags=RI_KEY_BREAK;packet->data.keyboard.Message=WM_NULL;
         }
@@ -69,7 +75,10 @@ DWORD WINAPI pad(DWORD index,XINPUT_STATE* state) {
     const auto result=original?original(index,state):ERROR_DEVICE_NOT_CONNECTED;
     if(result==ERROR_SUCCESS && state && index<drain_pad.size()) {
         if(locked()) {
-            state->Gamepad={};state->dwPacketNumber^=0x80000000u;
+            const auto rx=state->Gamepad.sThumbRX,ry=state->Gamepad.sThumbRY;
+            state->Gamepad={};
+            if(camera_enabled.load(std::memory_order_acquire)){state->Gamepad.sThumbRX=rx;state->Gamepad.sThumbRY=ry;}
+            state->dwPacketNumber^=0x80000000u;
         }else {
             // A/B used to close/reset must not leak into gameplay until up.
             const auto held=static_cast<unsigned>(state->Gamepad.wButtons);
@@ -79,21 +88,41 @@ DWORD WINAPI pad(DWORD index,XINPUT_STATE* state) {
     }
     return result;
 }
+bool reserve_message(UINT message,WPARAM key) noexcept {
+    // Not every delivery enters the host's USER32 DispatchMessage import.
+    // Reserve at the actual game window too, regardless of the pump/provider.
+    if(enabled.load(std::memory_order_acquire) && key==VK_F6 &&
+        (message==WM_KEYDOWN || message==WM_KEYUP || message==WM_SYSKEYDOWN || message==WM_SYSKEYUP))return true;
+    if(!locked())return false;
+    if(message==WM_MOUSEWHEEL && !camera_enabled.load(std::memory_order_acquire))
+        pointer_wheel.fetch_add(static_cast<short>(HIWORD(key)),std::memory_order_relaxed);
+    return message>=WM_LBUTTONDOWN && message<=WM_MOUSEHWHEEL;
+}
+LRESULT CALLBACK window_proc(HWND window,UINT message,WPARAM key,LPARAM detail) {
+    if(reserve_message(message,key))return 0;
+    const auto previous=previous_window_proc.load(std::memory_order_acquire);
+    return previous?CallWindowProcW(previous,window,message,key,detail):DefWindowProcW(window,message,key,detail);
+}
 LRESULT dispatch(unsigned index,const MSG* message) {
-    // Larp also uses F6 for native mouse capture. Reserve our hotkey before it
-    // reaches the runner WndProc, while the Lua UI still polls raw key state.
-    // Other messages keep flowing to official VISE/ImGui and the window chain.
-    if(enabled.load(std::memory_order_acquire) && message && message->wParam==VK_F6 && (message->message==WM_KEYDOWN || message->message==WM_KEYUP))return 0;
+    if(message && reserve_message(message->message,message->wParam))return 0;
     using Fn=LRESULT(WINAPI*)(const MSG*);
     const auto original=reinterpret_cast<Fn>(originals[index].load(std::memory_order_acquire));
     return original?original(message):0;
 }
 LRESULT WINAPI dispatch_w(const MSG* message){return dispatch(5,message);}
 LRESULT WINAPI dispatch_a(const MSG* message){return dispatch(6,message);}
-constexpr std::array<const char*,7> names={"GetAsyncKeyState","GetKeyboardState","GetKeyState","GetRawInputData","XInputGetState","DispatchMessageW","DispatchMessageA"};
-const std::array<void*,7> replacements={reinterpret_cast<void*>(&keys),reinterpret_cast<void*>(&keyboard),
+BOOL WINAPI cursor_position(int x,int y) {
+    // Virtual-stick runners recenter the OS pointer; prevent that only during
+    // our cursor lease. Native camera capture resumes immediately under Ctrl.
+    if(locked() && !camera_enabled.load(std::memory_order_acquire))return TRUE;
+    using Fn=BOOL(WINAPI*)(int,int);
+    const auto original=reinterpret_cast<Fn>(originals[7].load(std::memory_order_acquire));
+    return original?original(x,y):FALSE;
+}
+constexpr std::array<const char*,8> names={"GetAsyncKeyState","GetKeyboardState","GetKeyState","GetRawInputData","XInputGetState","DispatchMessageW","DispatchMessageA","SetCursorPos"};
+const std::array<void*,8> replacements={reinterpret_cast<void*>(&keys),reinterpret_cast<void*>(&keyboard),
     reinterpret_cast<void*>(&key_state),reinterpret_cast<void*>(&raw),reinterpret_cast<void*>(&pad),
-    reinterpret_cast<void*>(&dispatch_w),reinterpret_cast<void*>(&dispatch_a)};
+    reinterpret_cast<void*>(&dispatch_w),reinterpret_cast<void*>(&dispatch_a),reinterpret_cast<void*>(&cursor_position)};
 void pin_code(void* address) noexcept {
     // Chained import hooks may outlive another plugin's logical shutdown.
     // Keep referenced code mapped rather than leaving an unload-time UAF.
@@ -108,6 +137,23 @@ bool swap(void** slot,void* expected,void* next) noexcept {
 }
 }
 GameInputGuard::~GameInputGuard(){uninstall();}
+bool GameInputGuard::attach_window(void* handle) noexcept {
+    const auto window=static_cast<HWND>(handle);
+    if(!enabled.load(std::memory_order_acquire) || !window || !IsWindow(window))return false;
+    DWORD pid{};GetWindowThreadProcessId(window,&pid);if(pid!=GetCurrentProcessId())return false;
+    const auto prior_window=guarded_window.load(std::memory_order_acquire);
+    if(prior_window==window)return true; // Our subclass can be below another overlay.
+    if(prior_window && IsWindow(prior_window))return false; // Preserve a live chain.
+    const auto previous=reinterpret_cast<WNDPROC>(GetWindowLongPtrW(window,GWLP_WNDPROC));
+    if(!previous || previous==window_proc)return false;
+    previous_window_proc.store(previous,std::memory_order_release);
+    guarded_window.store(window,std::memory_order_release);
+    SetLastError(0);
+    const auto replaced=SetWindowLongPtrW(window,GWLP_WNDPROC,reinterpret_cast<LONG_PTR>(&window_proc));
+    if(!replaced && GetLastError()) {guarded_window.store(nullptr,std::memory_order_release);return false;}
+    if(replaced)previous_window_proc.store(reinterpret_cast<WNDPROC>(replaced),std::memory_order_release);
+    return true;
+}
 std::uint32_t GameInputGuard::install(void* image) noexcept {
     if(!patches_.empty())return coverage_;
     try {
@@ -152,8 +198,18 @@ std::uint32_t GameInputGuard::install(void* image) noexcept {
     enabled.store(coverage_!=0,std::memory_order_release);return coverage_;
 }
 void GameInputGuard::uninstall() noexcept {
+    camera_enabled.store(false,std::memory_order_release);
     enabled.store(false,std::memory_order_release);
     deadline.store(0,std::memory_order_release);drain_keys.store(0);for(auto& mask:drain_pad)mask.store(0);
+    const auto window=guarded_window.load(std::memory_order_acquire);
+    if(window && IsWindow(window)) {
+        if(reinterpret_cast<WNDPROC>(GetWindowLongPtrW(window,GWLP_WNDPROC))==window_proc) {
+            SetLastError(0);
+            const auto replaced=SetWindowLongPtrW(window,GWLP_WNDPROC,reinterpret_cast<LONG_PTR>(previous_window_proc.load(std::memory_order_acquire)));
+            if(replaced || !GetLastError())guarded_window.store(nullptr,std::memory_order_release);
+            else pin_code(reinterpret_cast<void*>(&window_proc));
+        }else pin_code(reinterpret_cast<void*>(&window_proc)); // A later overlay owns the chain.
+    }else guarded_window.store(nullptr,std::memory_order_release);
     for(const auto& patch:patches_){
         if(!swap(patch.slot,patch.replacement,patch.original) && *patch.slot!=patch.original)
             pin_code(patch.replacement); // A later hook owns the slot; preserve its chain.
@@ -162,7 +218,32 @@ void GameInputGuard::uninstall() noexcept {
 }
 void GameInputGuard::renew(std::uint64_t now_ms) noexcept {drain_keys.store(0);for(auto& mask:drain_pad)mask.store(0);deadline.store(now_ms+lease_ms,std::memory_order_release);}
 void GameInputGuard::release() noexcept {
-    if(deadline.exchange(0,std::memory_order_acq_rel)){drain_keys.store(7);for(auto& mask:drain_pad)mask.store(XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_B);}
+    camera_enabled.store(false,std::memory_order_release);
+    if(deadline.exchange(0,std::memory_order_acq_rel)){drain_keys.store(31);for(auto& mask:drain_pad)mask.store(XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_B);}
+}
+void GameInputGuard::camera(bool on) noexcept {camera_enabled.store(on,std::memory_order_release);}
+UiPointer GameInputGuard::pointer() noexcept {
+    const auto window=GetForegroundWindow();DWORD pid{};
+    if(window)GetWindowThreadProcessId(window,&pid);
+    if(pid==GetCurrentProcessId() && installed())(void)attach_window(window);
+    POINT point{};RECT client{};
+    const bool foreground=pid==GetCurrentProcessId() && GetCursorPos(&point) && ScreenToClient(window,&point) && GetClientRect(window,&client);
+    const bool ctrl=foreground && (GetAsyncKeyState(VK_CONTROL)&0x8000)!=0;
+    camera(ctrl);
+    // Only the real installed backend enables the independent HUD pointer.
+    pointer_.flags=(installed()?1u:0u)|(foreground?2u:0u)|(ctrl?4u:0u);
+    pointer_.x=point.x;pointer_.y=point.y;pointer_.width=client.right;pointer_.height=client.bottom;
+    pointer_.wheel=pointer_wheel.load(std::memory_order_relaxed);
+    const bool held=(GetAsyncKeyState(VK_LBUTTON)&0x8000)!=0;
+    if(!foreground || ctrl)pointer_ignore_=held;
+    else if(!held)pointer_ignore_=false;
+    const bool down=foreground && !ctrl && !pointer_ignore_ && held;
+    if(down)pointer_.flags|=8u;
+    if(!foreground || ctrl){pointer_down_=false;pointer_.release=0;}
+    else if(down && !pointer_down_){++pointer_.press;pointer_.press_x=point.x;pointer_.press_y=point.y;}
+    else if(!down && pointer_down_)pointer_.release=pointer_.press;
+    pointer_down_=down;
+    return pointer_;
 }
 bool GameInputGuard::active(std::uint64_t now_ms) const noexcept {const auto until=deadline.load(std::memory_order_acquire);return until && now_ms<until;}
 }

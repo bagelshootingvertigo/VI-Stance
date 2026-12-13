@@ -267,9 +267,11 @@ bool bind_geometry(const VehicleObservation& observation,GeometryBinding& out,st
         return true;
     } catch(...) {out={};return false;}
 }
-bool apply_geometry(GeometryBinding& binding,Profile adjustment,std::string& error) noexcept {
+static bool apply_geometry_frame(GeometryBinding& binding,Profile adjustment,const Stance* smooth,const std::array<int,2>* reference,bool continuous,std::string& error) noexcept {
     try {
         validate_profile(adjustment);
+        const auto frame=smooth?*smooth:stance_of(adjustment);
+        for(unsigned j=0;j<6;++j)if(!std::isfinite(frame[j]) || std::abs(frame[j])>(j%3==1?150:200)){error="Invalid continuous stance target";return false;}
         const auto base=image();
         if (!base || !validate_binding(binding,error)) return false;
         std::array<float,4> target_x{},target_height{},target_shift{},current_height{};
@@ -278,10 +280,13 @@ bool apply_geometry(GeometryBinding& binding,Profile adjustment,std::string& err
             const auto& w=binding.wheels[i];
             float current{};
             if(!read(w.root_x,current) || !std::isfinite(current)) {error="Invalid wheel translation";return false;}
-            target_shift[i]=track_shift(w.left,adjustment.track_for_wheel(i));
+            const unsigned axle=i<2?0:3;
+            target_shift[i]=(w.left?-1.0f:1.0f)*static_cast<float>(frame[axle+2]/2000.0);
             target_x[i]=persistent_track_target(current,w.original_x,w.applied_width_shift,target_shift[i]);
-            target_height[i]=height_target(w.original_height,adjustment.height_for_wheel(i));
-            target_basis[i]=camber_target(w.original_basis,w.left,adjustment.camber_for_wheel(i));
+            target_height[i]=w.original_height+static_cast<float>(frame[axle]/1000.0);
+            if(reference){float secondary{};if(!read(w.runtime+0x4c,secondary) || !std::isfinite(secondary) || std::abs(secondary)>1){error="Native height offset unavailable";return false;}
+                target_height[i]=airfit_height_target(w.original_height,frame[axle],(*reference)[i<2?0:1],secondary);}
+            target_basis[i]=camber_target_precise(w.original_basis,w.left,frame[axle+1]);
             if(!valid_basis(target_basis[i])) {error="Physical wheel basis exceeds guarded limits";return false;}
             if(!read(w.root_x-0x30,current_basis[i]) || !valid_basis(current_basis[i]) ||
                !read(w.runtime+0x48,current_height[i])) {error="Invalid wheel basis/height";return false;}
@@ -304,7 +309,7 @@ bool apply_geometry(GeometryBinding& binding,Profile adjustment,std::string& err
             wheel_addresses[i]=binding.wheels[i].wheel;dimension_states[i]=binding.wheels[i].dimensions;
             diameters[i]=adjustment.diameter_for_wheel(i);widths[i]=adjustment.width_for_wheel(i);
         }
-        const bool dimensions_ok=apply_wheel_dimensions(wheel_dimension_natives(base),binding.vehicle.address,binding.vehicle.component,
+        const bool dimensions_ok=continuous || apply_wheel_dimensions(wheel_dimension_natives(base),binding.vehicle.address,binding.vehicle.component,
             wheel_addresses,dimension_states,diameters,widths,error,true);
         for(unsigned i=0;i<4;++i)binding.wheels[i].dimensions=dimension_states[i];
         if(!dimensions_ok)return false;
@@ -325,7 +330,7 @@ bool apply_geometry(GeometryBinding& binding,Profile adjustment,std::string& err
                 rig_changed=true;
             }
             if(rig_changed) {
-                w.dimensions.contact_pending=true;
+                if(!continuous)w.dimensions.contact_pending=true;
                 if(!dirty_rig(w.wheel)) {error="Wheel rig refresh failed";return false;}
             }
             if(std::abs(current_height[i]-target_height[i])>0.0000001f) {
@@ -337,6 +342,7 @@ bool apply_geometry(GeometryBinding& binding,Profile adjustment,std::string& err
                 w.applied_height=target_height[i];
             }
         }
+        if(continuous)return true; // Native continuous rig/height updates; no spring reset per frame.
         // Refresh contacts only after physical support, track and suspension
         // changes, so the native cache observes the complete combined target.
         for(unsigned i=0;i<4;++i)dimension_states[i]=binding.wheels[i].dimensions;
@@ -345,6 +351,17 @@ bool apply_geometry(GeometryBinding& binding,Profile adjustment,std::string& err
         for(unsigned i=0;i<4;++i)binding.wheels[i].dimensions=dimension_states[i];
         return contacts_ok;
     } catch(const std::exception& e) {error=e.what();return false;} catch(...) {return false;}
+}
+bool apply_geometry(GeometryBinding& b,Profile p,std::string& error) noexcept {return apply_geometry_frame(b,p,nullptr,nullptr,false,error);}
+bool apply_airfit_geometry(GeometryBinding& b,Profile p,const Stance& s,std::string& error) noexcept {return apply_geometry_frame(b,p,&s,nullptr,true,error);}
+bool apply_controlled_airfit_geometry(GeometryBinding& b,Profile p,const Stance& s,const std::array<int,2>& reference,bool maintain,std::string& error) noexcept {return apply_geometry_frame(b,p,&s,&reference,!maintain,error);}
+bool capture_airfit_reference(const GeometryBinding& binding,std::array<int,2>& out,std::string& error) noexcept {
+    if(!binding.bound){error="No suspension binding";return false;}
+    std::array<float,4> secondary{};
+    for(unsigned i=0;i<4;++i){std::uintptr_t owner{};
+        if(!read(binding.wheels[i].runtime,owner) || owner!=binding.vehicle.address || !read(binding.wheels[i].runtime+0x4c,secondary[i]) || !std::isfinite(secondary[i]) || std::abs(secondary[i])>1){error="Native height reference unavailable";return false;}}
+    if(std::abs(secondary[0]-secondary[1])>.001f || std::abs(secondary[2]-secondary[3])>.001f){error="Native left/right height references differ";return false;}
+    out={static_cast<int>(std::lround((secondary[0]+secondary[1])*500)),static_cast<int>(std::lround((secondary[2]+secondary[3])*500))};return true;
 }
 bool reconcile_wheel(const WheelBinding& old,WheelBinding& now) noexcept {
     const auto close_scalar=[](float a,float b) {return std::abs(a-b)<0.00001f;};

@@ -75,6 +75,8 @@ inline constexpr int kMaxWheelWidthPercent = 150;
 VehicleIdentity normalize_identity(const VehicleIdentity& identity);
 std::string profile_key(const VehicleIdentity& identity);
 void validate_profile(const Profile& profile);
+// Used by profile and Airfit settings writers; same-directory atomic replace.
+void atomic_write_configuration(const std::filesystem::path&,const std::string&);
 
 class ProfileStore {
 public:

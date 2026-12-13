@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.8.0-alpha.1 — Airfit presets, automatic stance and mouse controls
+
+- Add **Airfit**: three presets per model+plate, containing front/rear height,
+  camber and total axle track only. Diameter and tire thickness stay separate.
+- Save/apply slots from the UI and configure global preset keys, including
+  Ctrl/Shift/Alt combinations. Reserve F6 and reject duplicate bindings.
+- Add smooth, interruptible transitions: All four / Front first / Rear first,
+  with configurable total duration (default 2 s, range 0.25–10 s).
+- Add per-car automatic moving/stopped presets, speed hysteresis, stop delay
+  and manual override until the next movement-state change.
+- Retain transitions after leaving a car. Compensate native stop/move lowering
+  through the captured per-vehicle reference, without stacking both animations.
+- Keep full collision rebuilds and spring resets out of frame-by-frame changes.
+- Add an independent, clickable HUD pointer and scrolling, without changing
+  VISE's shared UI bridge or needing the trainer menu open.
+- Mouse operates the UI by default. Hold Ctrl for camera motion; gameplay keys,
+  buttons, wheel, movement and triggers remain locked in either mode.
+- Reserve F6 at the real game window as well as host imports, preventing runner
+  capture toggles that blocked Ctrl camera. Show the Ctrl-camera status in UI.
+- Keep existing schema-4 profiles and the legacy preset/binding storage paths;
+  rename user-facing and source branding to Airfit. No data migration required.
+- No audio events, placeholder sound or VISE/runner binaries are distributed.
+- Ten CPU suites and actual official Luau/UI integration pass. Airfit and UI
+  clicks were validated in game; the latest Ctrl/F6 correction awaits live confirmation.
+
 ## v0.7.1-alpha.1 — wheel collision and suspension fix
 
 - Fix visible resizing of the complete rim+tire assembly through the game's

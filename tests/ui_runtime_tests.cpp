@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <map>
 
 namespace {
 vise_tick_fn lua_tick{};void* lua_user{};
@@ -13,6 +14,7 @@ std::vector<std::string> messages,labels;
 std::string press;
 unsigned windows{},buttons{},lines{};
 int color_depth{};
+std::map<std::string,std::pair<int,int>> drawn;
 std::uint64_t occupied=1;
 std::array<Profile,3> car_values{};
 void check(bool value,const char* why){if(!value)throw std::runtime_error(why);}
@@ -20,7 +22,7 @@ void VISE_CALL logger(void*,vise_log_level_t level,vise_str_view_t s){
     const std::string text(s.data,s.len);messages.push_back(text);
     if(level==VISE_LOG_ERROR)std::cerr<<text<<'\n';
 }
-vise_status_t VISE_CALL capability(void*,vise_str_view_t,int32_t* yes){*yes=1;return VISE_OK;}
+vise_status_t VISE_CALL capability(void*,vise_str_view_t name,int32_t* yes){const std::string_view s(name.data,name.len);*yes=s=="script_tick" || s=="natives";return VISE_OK;}
 vise_status_t VISE_CALL reg(void*,vise_tick_fn fn,void* user,vise_handle_t* out){lua_tick=fn;lua_user=user;*out=lua_tick_handle;return VISE_OK;}
 vise_status_t VISE_CALL unreg(void*,vise_handle_t){return VISE_OK;}
 vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx){
@@ -29,11 +31,11 @@ vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx){
     else if(hash==vise::natives::PED::GET_VEHICLE_PED_IS_USING)ctx->returns[0]=occupied;
     return VISE_OK;
 }
-int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.7.1-alpha.1","Wrong window title");++windows;return 1;}
+int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.0-alpha.1","Wrong window title");++windows;return 1;}
 void VISE_CALL end(void*){}
 void VISE_CALL text(void*,const char* value){labels.emplace_back(value);}
 int VISE_CALL button(void*,const char* label){++buttons;if(press==label){press.clear();return 1;}return 0;}
-int VISE_CALL checkbox(void*,const char*,int*){return 0;}
+int VISE_CALL checkbox(void*,const char* label,int* value){if(press==label){press.clear();*value=!*value;return 1;}return 0;}
 int VISE_CALL sliderf(void*,const char*,float*,float,float){return 0;}
 int VISE_CALL slideri(void*,const char*,int*,int,int){return 0;}
 void VISE_CALL separator(void*){}
@@ -41,7 +43,7 @@ void VISE_CALL same_line(void*){++lines;}
 void VISE_CALL color(void*,uint32_t,float,float,float,float){++color_depth;}
 void VISE_CALL pop(void*,int count){color_depth-=count;check(color_depth>=0,"Color stack underflow");}
 void VISE_CALL rect(void*,float,float,float,float,float,float,float,float,float){}
-void VISE_CALL drawtext(void*,float,float,const char*,float,float,float,float){}
+void VISE_CALL drawtext(void*,float x,float y,const char* text,float,float,float,float){drawn[text]={static_cast<int>(x),static_cast<int>(y)};}
 void VISE_CALL line(void*,float,float,float,float,float,float,float,float,float){}
 int VISE_CALL image(void*,const char*,float,float,float,float,float,float,float,float){return 0;}
 struct TemporaryDirectory {
@@ -62,6 +64,9 @@ bool observe_vehicle(vise::NativeHandle h,VehicleObservation& out,bool) noexcept
 bool geometry_bindings_verified() noexcept{return true;}
 bool bind_geometry(const VehicleObservation& o,GeometryBinding& out,std::string&) noexcept{out={};out.vehicle=o;out.bound=true;return true;}
 bool apply_geometry(GeometryBinding& b,Profile p,std::string&) noexcept{if(!b.bound)return false;car_values[b.vehicle.handle.lo]=p;return true;}
+bool apply_airfit_geometry(GeometryBinding& b,Profile p,const Stance& s,std::string& e) noexcept {return apply_geometry(b,with_stance(p,s),e);}
+bool capture_airfit_reference(const GeometryBinding&,std::array<int,2>& out,std::string&) noexcept {out={0,0};return true;}
+bool apply_controlled_airfit_geometry(GeometryBinding& b,Profile p,const Stance& s,const std::array<int,2>&,bool,std::string& e) noexcept {return apply_airfit_geometry(b,p,s,e);}
 bool recover_geometry(GeometryBinding&,const VehicleObservation&,std::string&) noexcept{return false;}
 bool restore_geometry(GeometryBinding& b,std::string& e) noexcept{return apply_geometry(b,{},e);}
 void write_observation(const std::filesystem::path&,const VehicleObservation&){}
@@ -79,8 +84,14 @@ int wmain(int argc,wchar_t** argv){
         const auto at=source.find("local visible = false");check(at!=source.npos,"UI visibility initializer missing");
         source.replace(at,21,"local visible = true");
         {std::ofstream output(home/"ui/vi_stance.luau");output<<source;}
-        g.home=home;g.store=std::make_unique<ProfileStore>(home/"profiles");g.ui.start(home);
-        vise_host_api_v1 host{};host.size=sizeof(host);host.abi_major=VISE_ABI_MAJOR;host.abi_minor=VISE_ABI_MINOR;
+        g.home=home;g.store=std::make_unique<ProfileStore>(home/"profiles");g.air_store=std::make_unique<AirfitStore>(home/"airlift");g.ui.start(home);
+        // Official VISE 0.5 extends ABI 1.x by appending optional callbacks.
+        // Advertise a sufficiently sized, zero-initialized tail and only the
+        // capabilities this headless host actually implements. Production SDK
+        // stays ABI 1.1 so the plugin remains usable with older official hosts.
+        struct HostFixture {vise_host_api_v1 api{};std::array<void*,32> optional{};} fixture_host;
+        static_assert(offsetof(HostFixture,optional)==sizeof(vise_host_api_v1));
+        auto& host=fixture_host.api;host.size=sizeof(fixture_host);host.abi_major=VISE_ABI_MAJOR;host.abi_minor=5;
         host.log=logger;host.query_capability=capability;host.register_tick=reg;host.unregister_tick=unreg;host.invoke_native=native;
         g.host=&host;on_tick(nullptr,0.5);check(g.identity.has_value(),"Initial C++ car selection");
         g.pending={-20,15,30,-10,-10,5};apply_pending();publish_ui();
@@ -91,7 +102,7 @@ int wmain(int argc,wchar_t** argv){
         const auto set_bridge=reinterpret_cast<SetUiBridge>(GetProcAddress(module,"vise_luau_set_ui_bridge"));
         const auto dispatch=reinterpret_cast<DispatchUi>(GetProcAddress(module,"vise_luau_dispatch_ui"));
         check(init && shutdown && watch && set_bridge && dispatch,"Official Lua ABI exports missing");
-        vise_plugin_info_v1 info{};check(init(&host,&info)==VISE_OK,"Official Lua init failed");
+        vise_plugin_info_v1 info{};const auto lua_status=init(&host,&info);if(lua_status!=VISE_OK){std::cerr<<"Official Lua init status="<<lua_status<<" host_size="<<host.size<<" ABI="<<host.abi_major<<'.'<<host.abi_minor<<'\n';for(const auto& message:messages)std::cerr<<message<<'\n';}check(lua_status==VISE_OK,"Official Lua init failed");
         LuauUiBridge bridge{sizeof(LuauUiBridge),nullptr,begin,end,text,button,checkbox,sliderf,slideri,separator,same_line,color,pop,rect,drawtext,line,image};
         check(set_bridge(&bridge)==VISE_OK,"Bind headless official UI bridge");
         const auto directory=(fixture.path/"bin/scripts").u8string();
@@ -100,8 +111,8 @@ int wmain(int argc,wchar_t** argv){
             lua_tick(lua_user,0.25);check(dispatch(0)==VISE_OK,"Dispatch dedicated HUD UI");
             if(!windows)Sleep(10);
         }
-        if(windows!=1 || buttons!=35){for(const auto& message:messages)std::cerr<<message<<'\n';std::cerr<<"windows="<<windows<<" buttons="<<buttons<<" lines="<<lines<<" colors="<<color_depth<<'\n';}
-        check(windows==1 && buttons==35 && lines>=30 && color_depth==0,"UI failed to render ten control rows and profile actions");
+        if(windows!=1 || buttons<54){for(const auto& message:messages)std::cerr<<message<<'\n';std::cerr<<"windows="<<windows<<" buttons="<<buttons<<" lines="<<lines<<" colors="<<color_depth<<'\n';}
+        check(windows==1 && buttons>=54 && lines>=30 && color_depth==0,"UI failed to render ten control rows and profile actions");
         on_tick(nullptr,0.05);check(g.input.active(GetTickCount64()),"Open UI did not acquire the gameplay lease");
         const auto contains=[&](const std::string& needle){for(const auto& l:labels)if(l.find(needle)!=std::string::npos)return true;return false;};
         check(contains("UI CAR A") && contains("-1.0 deg"),"UI did not read the backend snapshot");
@@ -124,12 +135,56 @@ int wmain(int argc,wchar_t** argv){
         check(car_values[1].rear_wheel_width_percent==100,"Wheel-width edit before reload failed");
         lua_tick(lua_user,0.05);press="Reload profile##action2";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
         check(car_values[1].rear_wheel_width_percent==99,"UI Reload lost the saved wheel width");
+        lua_tick(lua_user,0.05);press="Save Preset 1##air_save_1";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(g.air_store->load({123,"UI CAR A"}).presets[0].saved,"UI Save Preset did not persist");
+        const auto air_saved=stance_of(car_values[1]);
+        lua_tick(lua_user,.05);press="+##front_height";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        lua_tick(lua_user,.05);press="Apply 1##air_apply_1";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        for(int i=0;i<45;++i){lua_tick(lua_user,.05);on_tick(nullptr,.05);dispatch(0);}
+        check(stance_of(car_values[1])==air_saved && !g.air.transition.active(),"UI Apply Preset failed to animate to its endpoint");
+        lua_tick(lua_user,.05);press="[ ] Rear first##air_order_rear";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(g.air.config.order==AirOrder::RearFirst && g.air_store->load({123,"UI CAR A"}).order==AirOrder::RearFirst,"UI transition selector was not saved");
+        lua_tick(lua_user,.05);press="Bind: Unbound##air_bind_1";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(g.air_capture==0,"UI did not start global key capture");
+        air_command("air_bind_cancel");publish_ui();
+        lua_tick(lua_user,.05);press="Save Preset 2##air_save_2";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        lua_tick(lua_user,.05);press="Automatic stop / moving##air_auto";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(g.air.config.automatic && g.air_store->load({123,"UI CAR A"}).automatic,"Actual UI automatic checkbox did not persist");
         lua_tick(lua_user,0.05);
         press="-##front_height";dispatch(0);lua_tick(lua_user,0.05);occupied=2;on_tick(nullptr,0.5);
         check(car_values[2]==Profile{} && g.feedback.find("ignored")!=std::string::npos,"UI command leaked across a car change");
         lua_tick(lua_user,0.05);
         press="Save profile##action1";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
         check(g.store->load({123,"UI CAR B"})==Profile{},"Dedicated UI Save failed");
+        // Exercise the real independent HUD hitboxes with the official VM,
+        // including hidden-overlay operation (dispatch(0)), no fake buttons.
+        const auto pointer_frame=[&](unsigned flags,int x,int y,unsigned down,unsigned up,int px,int py,int wheel=0,int height=1200){
+            auto& snap=g.ui.snapshot;snap.revision.fetch_add(1);
+            const auto put=[&](unsigned at,auto value){std::memcpy(snap.body.data()+at-4,&value,4);};
+            put(392,flags);put(396,x);put(400,y);put(404,1920);put(408,height);put(412,down);put(416,up);put(420,px);put(424,py);put(428,wheel);
+            snap.revision.fetch_add(1);lua_tick(lua_user,.01);check(dispatch(0)==VISE_OK,"Independent pointer HUD dispatch failed");
+        };
+        g.pending.front_height_mm=25;apply_pending();publish_ui();drawn.clear();
+        pointer_frame(3,0,0,0,0,0,0);
+        check(drawn.contains("Save profile") && drawn.contains("VI-Stance 0.8.0-alpha.1"),"Independent HUD did not render buttons/title");
+        const auto [sx,sy]=drawn.at("Save profile");
+        pointer_frame(11,sx+2,sy+2,1,0,sx+2,sy+2);
+        pointer_frame(3,sx+2,sy+2,1,1,sx+2,sy+2);
+        dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(g.store->load({123,"UI CAR B"})->front_height_mm==25,"Independent HUD mouse click did not save the profile");
+        g.pending.front_height_mm=30;apply_pending();publish_ui();
+        pointer_frame(7,sx+2,sy+2,2,2,sx+2,sy+2); // Ctrl: camera, never UI
+        pointer_frame(3,sx+2,sy+2,2,2,sx+2,sy+2); // modifier released: no stale click
+        pointer_frame(3,sx+2,sy+2,3,3,0,0); // drag in from outside: no click
+        lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(g.store->load({123,"UI CAR B"})->front_height_mm==25,"Camera/drag click leaked into the panel");
+        pointer_frame(3,sx+2,sy+2,4,4,sx+2,sy+2);
+        lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(g.store->load({123,"UI CAR B"})->front_height_mm==30,"Pointer did not work after releasing Ctrl");
+        pointer_frame(3,50,100,4,4,sx+2,sy+2,0,540);drawn.clear();
+        pointer_frame(3,50,100,4,4,sx+2,sy+2,-2400,540);
+        check(drawn.contains("Close"),"Wheel scrolling did not reach the bottom on a short window");
+        publish_ui(); // return to the native-bridge headless fixture path
         lua_tick(lua_user,0.05);press="Close##stance";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
         check(!g.input.active(GetTickCount64()),"UI Close did not release gameplay");
         // Hot-reload our real script open again, then keep script ticks alive
@@ -147,6 +202,6 @@ int wmain(int argc,wchar_t** argv){
         shutdown(&host);FreeLibrary(module);g.input.uninstall();g.host=nullptr;g.store.reset();
         check(!g.input.active(GetTickCount64()),"Shutdown left gameplay input blocked");
         for(const auto& message:messages)check(message.find("Luau load failed")==std::string::npos && message.find("Luau UI failed")==std::string::npos,"Lua script/runtime reported an error");
-        std::cout<<"PASS: unmodified VISE Lua + actual UI/backend, ten rows, 1-percent dimensions, 0.1-degree camber, per-setting reset, ack/stale selection/Save/input leases; no game/GPU\n";
+        std::cout<<"PASS: unmodified VISE Lua + actual UI/backend; independent HUD mouse clicks, Ctrl/drag rejection, scroll, Airfit, ten controls, stale selection and leases; no game/GPU\n";
     }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}
 }

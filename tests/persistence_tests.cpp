@@ -4,6 +4,7 @@
 #include <iostream>
 #include <map>
 #include <fstream>
+#include <bit>
 
 namespace {
 struct SimulatedCar {
@@ -12,6 +13,8 @@ struct SimulatedCar {
     bool alive=true,available=true,readable=true;
     unsigned generation{},bound_generation{};
     unsigned binds{},writes{};
+    float speed{};
+    int native_secondary{};double world_height{};
 };
 std::map<std::uint64_t,SimulatedCar> cars;
 std::uint64_t occupied{};
@@ -30,6 +33,7 @@ vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx) {
         ctx->returns[0]=occupied;return VISE_OK;
     }
     if(hash==vise::natives::PHYSICS::ACTIVATE_PHYSICS) return VISE_OK;
+    if(hash==vise::natives::ENTITY::GET_ENTITY_SPEED){ctx->returns[0]=std::bit_cast<std::uint32_t>(cars[ctx->args[0]].speed);return VISE_OK;}
     if(hash==vise::natives::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS) {ctx->returns[0]=switching;return VISE_OK;}
     if(hash==vise::natives::PLAYER::GET_PLAYERS_LAST_VEHICLE) {ctx->returns[0]=last_vehicle;return VISE_OK;}
     if(hash==vise::natives::ENTITY::DOES_ENTITY_EXIST) {
@@ -64,8 +68,11 @@ bool apply_geometry(GeometryBinding& binding,Profile p,std::string& error) noexc
     if(!binding.bound || !car.alive || !same_instance(car.observation,binding.vehicle) || !car.available || car.bound_generation!=car.generation) {
         error="Simulated unavailable/recycled binding";return false;
     }
-    car.value=p;++car.writes;return true;
+    car.value=p;car.world_height=p.front_height_mm+car.native_secondary;++car.writes;return true;
 }
+bool apply_airfit_geometry(GeometryBinding& b,Profile p,const Stance& s,std::string& e) noexcept {return apply_geometry(b,with_stance(p,s),e);}
+bool capture_airfit_reference(const GeometryBinding& b,std::array<int,2>& out,std::string&) noexcept {out={cars[b.vehicle.handle.lo].native_secondary,cars[b.vehicle.handle.lo].native_secondary};return true;}
+bool apply_controlled_airfit_geometry(GeometryBinding& b,Profile p,const Stance& s,const std::array<int,2>& refs,bool,std::string& e) noexcept {const bool ok=apply_airfit_geometry(b,p,s,e);if(ok)cars[b.vehicle.handle.lo].world_height=cars[b.vehicle.handle.lo].value.front_height_mm+refs[0];return ok;}
 bool recover_geometry(GeometryBinding& binding,const VehicleObservation& now,std::string& error) noexcept {
     return binding.bound && same_instance(binding.vehicle,now) && bind_geometry(now,binding,error);
 }
@@ -169,9 +176,39 @@ int main() {
         cars[5].available=false;occupied=5;step();occupied=0;step();
         cars[5].available=true;step();
         check(cars[5].value==mission_profile,"Failed initial binding lost its profile when player exited");
+        // Real plugin Airfit flow: explicit slot saves, smooth endpoints,
+        // retained animation on foot, automatic state changes and stale actions.
+        g.air_store=std::make_unique<AirfitStore>(g.store->directory()/"airlift");
+        make_car(6,999,"AIR TEST");occupied=6;step();
+        g.pending={-10,15,20,25,-5,10,110,115,130,140};apply_pending();
+        air_command("air_save_1");const auto preset1=g.pending;
+        g.pending={-80,-50,60,55,-35,-20,110,115,130,140};apply_pending();air_command("air_save_2");const auto preset2=g.pending;
+        g.pending=preset1;apply_pending();air_command("air_order_front");air_command("air_apply_2");
+        for(int i=0;i<20;++i)on_tick(nullptr,.05);
+        check(cars[6].value.front_height_mm==preset2.front_height_mm && cars[6].value.rear_height_mm==preset1.rear_height_mm,"Plugin sequencing moved the rear before front completed");
+        for(int i=0;i<22;++i)on_tick(nullptr,.05);
+        check(cars[6].value==preset2 && !g.air.transition.active(),"Plugin transition failed exact endpoint or changed wheel dimensions");
+        air_command("air_apply_1");on_tick(nullptr,.05);occupied=0;
+        for(int i=0;i<55;++i)on_tick(nullptr,.05);
+        check(cars[6].value==preset1,"Airfit stopped when leaving the vehicle");
+        occupied=6;step();check(g.air.config.presets[1].saved,"Re-entry lost the per-vehicle presets");
+        air_command("air_auto");cars[6].speed=2;cars[6].native_secondary=40;
+        for(int i=0;i<45;++i)on_tick(nullptr,.05);
+        check(cars[6].value==preset2,"Moving preset not selected automatically");
+        check(cars[6].world_height==preset2.front_height_mm,"Native moving offset was added on top of Airfit");
+        air_command("air_apply_1");for(int i=0;i<45;++i)on_tick(nullptr,.05);
+        check(cars[6].value==preset1 && g.air.automatic.manual(),"Auto defeated a manual preset before a speed-state change");
+        cars[6].speed=0;cars[6].native_secondary=0;for(int i=0;i<90;++i)on_tick(nullptr,.05);
+        check(cars[6].value==preset1 && !g.air.automatic.manual(),"Stopped state failed to release manual override");
+        check(cars[6].world_height==preset1.front_height_mm,"Native stopped offset changed the saved stance");
+        g.air_queue.push_back(g.selection.stamp(std::string("air_apply_2")));make_car(7,111,"AIROTHER");occupied=7;on_tick(nullptr,.05);
+        check(g.air.selected==-1 && g.feedback.find("ignored")!=std::string::npos,"Stale Airfit action affected another vehicle");
+        g.air_store->erase({999,"AIR TEST"});g.air_store.reset();
         for(const VehicleIdentity identity:std::array<VehicleIdentity,3>{{{123,"CAR A"},{456,"LATEIO"},{789,"LATERIG"}}})
             g.store->erase(identity);
-        std::filesystem::remove(g.store->directory()); // Exact test-owned directory, now empty.
+        const auto test_directory=g.store->directory();
+        check(std::filesystem::weakly_canonical(test_directory.parent_path())==std::filesystem::weakly_canonical(std::filesystem::temp_directory_path()) && test_directory.filename().string().starts_with("vi-stance-absent-"),"Unsafe test cleanup path");
+        std::filesystem::remove_all(test_directory); // Verified exact test-owned temporary directory.
         g.host=nullptr;g.store.reset();
         std::cout<<"PASS: real tick exit/re-entry/switch persistence, 0.1-degree commands, reset, override recovery, despawn/recycled handles; simulated backend only\n";
         return 0;

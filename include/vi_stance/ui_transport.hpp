@@ -8,6 +8,8 @@
 #include <string_view>
 #include <vector>
 #include "vi_stance/profile.hpp"
+#include "vi_stance/airfit.hpp"
+#include "vi_stance/input_guard.hpp"
 namespace vi_stance {
 struct UiRequest {
     std::uint32_t id{};
@@ -23,10 +25,14 @@ struct UiState {
     Profile values{};
     std::string plate,feedback;
     std::array<std::uint32_t,4> visual_stats{};
+    AirConfig air{};AirBindings bindings{};
+    bool air_transition{},air_manual{};
+    int air_selected{},air_capture{},air_progress{},air_speed{};
+    UiPointer pointer{};
 };
 class UiTransport {
 public:
-    static constexpr std::size_t snapshot_size=256;
+    static constexpr std::size_t snapshot_size=512;
     // Revision (offset 0) surrounds writes to the fixed byte-format body.
     // Luau uses two checked vise.memory reads and accepts only even, equal
     // revisions plus this backend session's magic/version/nonce.

@@ -37,12 +37,15 @@ struct RetainedVehicle {
     bool warned{};
     VehicleObservation observation;
     bool profile_loaded=true;
+    AirVehicle air{};
 };
 struct State {
     const vise_host_api_v1* host{};
     vise_handle_t tick{};
     std::filesystem::path home;
     std::unique_ptr<ProfileStore> store;
+    std::unique_ptr<AirfitStore> air_store;
+    AirVehicle air{};AirBindings air_bindings{};std::array<bool,256> air_keys{};int air_capture=-1;
     UiTransport ui;
     GameInputGuard input;
     std::string feedback="Ready. F6 opens VI-Stance.";
@@ -51,6 +54,7 @@ struct State {
     std::mutex mutex;
     SelectionEpoch selection;
     std::deque<SelectedCommand<Command>> queue;
+    std::deque<SelectedCommand<std::string>> air_queue;
     std::optional<VehicleIdentity> identity;
     VehicleObservation observation;
     GeometryBinding geometry;
@@ -63,6 +67,13 @@ struct State {
     double elapsed{};
     std::uint64_t capture_id{};
 } g;
+void ensure_airfit(AirVehicle&,const Profile&,const VehicleIdentity&);
+bool air_command(const std::string&);
+void poll_air_keys();
+void tick_airfit(double);
+void cancel_air_to_current();
+Profile current_air_profile();
+bool apply_air_frame(const AirVehicle&,GeometryBinding&,Profile,const Stance&,bool,std::string&);
 constexpr wchar_t module_anchor = L'V';
 constexpr std::array<Command,static_cast<std::size_t>(Command::Count)> commands = {
     Command::FrontHeightUp,Command::FrontHeightDown,Command::RearHeightUp,Command::RearHeightDown,
@@ -122,10 +133,15 @@ constexpr std::array<const char*,static_cast<std::size_t>(Command::Count)> comma
 void publish_ui(bool online=true) noexcept {
     try {
         UiState state;state.online=online;state.selected=g.identity.has_value();
+        state.pointer=g.input.pointer();
         state.loaded=g.profile_loaded;state.applied=g.geometry_applied;
         state.input_locked=g.input.installed() && g.input.active(GetTickCount64());
         state.generation=g.selection.stamp(Command::Status).generation;
-        state.values=g.pending;state.feedback=g.feedback;
+        state.values=g.air.transition.active()?with_stance(g.pending,g.air.transition.current()):g.pending;state.feedback=g.feedback;
+        state.air=g.air.config;state.bindings=g.air_bindings;state.air_transition=g.air.transition.active();
+        state.air_manual=g.air.automatic.manual();state.air_selected=g.air.selected+1;state.air_capture=g.air_capture+1;
+        state.air_progress=static_cast<int>(g.air.transition.progress()*1000);state.air_speed=static_cast<int>(g.air.speed*360);
+
         const auto visual=wheel_visual_stats();state.visual_stats={visual.calls,visual.commands,visual.scaled,visual.invalid};
         if(g.identity){state.plate=g.identity->plate;state.model=g.identity->model;}
         g.ui.publish(state);
@@ -138,7 +154,14 @@ void poll_ui() {
             // Visibility is session-bound, not vehicle-bound: the panel must
             // block gameplay on foot too, including while no car is readable.
             if(request.command=="ui_open" || request.command=="ui_close") {
-                if(request.command=="ui_open")g.input.renew(GetTickCount64());else g.input.release();
+                if(request.command=="ui_open")g.input.renew(GetTickCount64());else {g.input.release();g.air_capture=-1;}
+                g.ui.acknowledge(request.id);continue;
+            }
+            if(request.command.starts_with("air_")) {
+                if(request.command.starts_with("air_bind_") || request.command.starts_with("air_unbind_")) {
+                    try{if(!air_command(request.command))g.feedback="Unknown Airfit action.";}catch(const std::exception& e){g.feedback=e.what();}
+                }else if(g.air_queue.size()<32)g.air_queue.push_back({request.command,request.generation});
+                else g.feedback="Too many Airfit actions pending.";
                 g.ui.acknowledge(request.id);continue;
             }
             const auto it=std::find(command_names.begin(),command_names.end(),request.command);
@@ -185,10 +208,10 @@ void apply_pending() {
         g.geometry_applied=false;
         throw std::runtime_error("Vehicle geometry not ready: "+error);
     }
-    g.geometry_applied=apply_geometry(g.geometry,g.pending,error);
+    g.geometry_applied=apply_air_frame(g.air,g.geometry,g.pending,g.air.transition.active()?g.air.transition.current():stance_of(g.pending),true,error);
     if(!g.geometry_applied && recover_geometry(g.geometry,g.observation,error)) {
         recovered=true;
-        g.geometry_applied=apply_geometry(g.geometry,g.pending,error);
+        g.geometry_applied=apply_air_frame(g.air,g.geometry,g.pending,g.air.transition.active()?g.air.transition.current():stance_of(g.pending),true,error);
     }
     if(!g.geometry_applied) throw std::runtime_error("Geometry adjustment refused: "+error);
     if(g.applied!=g.pending || recovered) {
@@ -203,14 +226,14 @@ void invalidate_selection() noexcept {
     // leaving a car cancels queued UI actions, not that car's adjustments.
     if(g.identity) {
         try {g.retained.push_back({std::move(g.geometry),g.pending,g.applied,g.geometry_applied,false,
-                                  g.observation,g.profile_loaded});}
+                                  g.observation,g.profile_loaded,std::move(g.air)});}
         catch(...) {
             // Allocation failure must not restore vanilla values or unwind
             // through the engine callback.
             log(VISE_LOG_ERROR,"VI-Stance could not retain tracking; existing geometry left untouched");
         }
     }
-    g.geometry={};g.geometry_applied=false;g.applied={};
+    g.geometry={};g.air={};g.geometry_applied=false;g.applied={};
     if (g.identity) g.selection.advance();
     g.identity.reset(); g.observation={}; g.pending={};
     g.profile_loaded=false;
@@ -245,15 +268,16 @@ void maintain_retained() {
             }catch(const std::exception& e){error=e.what();}
         }
         if(!it->profile_loaded) {++it;continue;}
+        try{ensure_airfit(it->air,it->pending,{now.model,now.plate});}catch(const std::exception& e){if(!it->warned)log(VISE_LOG_WARN,e.what());}
         if(!it->geometry.bound && !bind_geometry(now,it->geometry,error)) {
             if(!it->warned) log(VISE_LOG_WARN,"VI-Stance parked plate "+now.plate+" awaiting geometry: "+error);
             it->warned=true;++it;continue;
         }
-        it->geometry_applied=apply_geometry(it->geometry,it->pending,error);
+        it->geometry_applied=apply_air_frame(it->air,it->geometry,it->pending,it->air.transition.active()?it->air.transition.current():stance_of(it->pending),true,error);
         bool recovered=false;
         if(!it->geometry_applied && recover_geometry(it->geometry,now,error)) {
             recovered=true;
-            it->geometry_applied=apply_geometry(it->geometry,it->pending,error);
+            it->geometry_applied=apply_air_frame(it->air,it->geometry,it->pending,it->air.transition.active()?it->air.transition.current():stance_of(it->pending),true,error);
         }
         if(it->geometry_applied) it->applied=it->pending;
         if(recovered && it->geometry_applied) {
@@ -294,7 +318,7 @@ bool refresh_vehicle() {
             g.geometry=std::move(retained->geometry);
             g.pending=retained->pending;g.applied=retained->applied;
             g.geometry_applied=retained->geometry_applied;
-            g.profile_loaded=retained->profile_loaded;
+            g.profile_loaded=retained->profile_loaded;g.air=std::move(retained->air);
             g.retained.erase(retained);
         } else {
             try { if (const auto saved=g.store->load(identity)) g.pending=*saved;g.profile_loaded=true; }
@@ -302,6 +326,7 @@ bool refresh_vehicle() {
             std::string error;
             if(!bind_geometry(g.observation,g.geometry,error)) log(VISE_LOG_WARN,"VI-Stance geometry unavailable: "+error);
         }
+        try{ensure_airfit(g.air,g.pending,identity);}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}
         try {apply_pending();}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}
         g.feedback=g.geometry_applied?"Settings applied.":"Waiting for vehicle geometry...";
         status();
@@ -311,6 +336,7 @@ bool refresh_vehicle() {
         try {if(const auto saved=g.store->load(identity)) g.pending=*saved;g.profile_loaded=true;}
         catch(const std::exception&) {} // Retry without discarding prepared edits.
     }
+    if(!g.air.loaded && g.profile_loaded){try{ensure_airfit(g.air,g.pending,identity);}catch(const std::exception&) {}}
     return true;
 }
 void discover_last_vehicle() {
@@ -328,8 +354,10 @@ void discover_last_vehicle() {
         }
     }catch(const std::exception&) {} // Transitions/I/O failure: retry next poll.
 }
+#include "airfit_runtime.inl"
 void execute(Command cmd) {
     if (!g.identity) return;
+    if(cmd!=Command::Save && cmd!=Command::Capture && cmd!=Command::Status)cancel_air_to_current();
     switch(cmd) {
     case Command::FrontDiameterUp:g.pending.front_wheel_diameter_percent=std::min(kMaxWheelDiameterPercent,g.pending.front_wheel_diameter_percent+1);break;
     case Command::FrontDiameterDown:g.pending.front_wheel_diameter_percent=std::max(kMinWheelScalePercent,g.pending.front_wheel_diameter_percent-1);break;
@@ -363,7 +391,7 @@ void execute(Command cmd) {
     case Command::RearCamberDown: g.pending.rear_camber_tenths=std::max(kMinCamberTenths,g.pending.rear_camber_tenths-1); break;
     case Command::Save:
         if(!g.geometry_applied) throw std::runtime_error("Geometry not applied; refusing to save a misleading profile");
-        g.store->save(*g.identity,g.pending);g.feedback="Profile saved.";log(VISE_LOG_INFO,"VI-Stance applied profile saved");break;
+        g.store->save(*g.identity,current_air_profile());g.feedback="Profile saved.";log(VISE_LOG_INFO,"VI-Stance applied profile saved");break;
     case Command::Load: {
         const auto loaded=g.store->load(*g.identity);
         if (!loaded) {
@@ -375,7 +403,7 @@ void execute(Command cmd) {
         break;
     }
     case Command::Reset: g.pending={};g.feedback="All ten settings reset.";break;
-    case Command::Erase: g.store->erase(*g.identity);g.pending={};g.feedback="Profile deleted; settings reset.";break;
+    case Command::Erase: g.store->erase(*g.identity);if(g.air_store)g.air_store->erase(*g.identity);g.air={};g.air.loaded=true;g.pending={};g.feedback="Profile deleted; settings reset.";break;
     case Command::Capture: {
         VehicleObservation captured;
         if (!observe_vehicle(g.observation.handle,captured,true)) throw std::runtime_error("Vehicle disappeared before capture");
@@ -401,13 +429,14 @@ void VISE_CALL on_tick(void*, double dt) {
         if(g.ui_poll>=0.02){g.ui_poll=0;poll_ui();}
         std::deque<SelectedCommand<Command>> batch;
         { std::lock_guard lock(g.mutex); batch.swap(g.queue); }
-        if (g.elapsed<0.5 && batch.empty()) return;
+        poll_air_keys();
+        if (g.elapsed<0.5 && batch.empty() && g.air_queue.empty()) {tick_airfit(dt);publish_ui();return;}
         g.elapsed=0;
         const auto switching=vise::game::NativeInvoker(g.host).try_call<bool>(vise::natives::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS);
         if(switching && *switching) {invalidate_selection();return;}
         discover_last_vehicle();
         maintain_retained(); // Also runs while the player is on foot.
-        if (!refresh_vehicle()) {publish_ui();return;}
+        if (!refresh_vehicle()) {tick_airfit(dt);publish_ui();return;}
         {
             const bool was_applied=g.geometry_applied;
             try {apply_pending();}
@@ -429,7 +458,11 @@ void VISE_CALL on_tick(void*, double dt) {
             // example Load followed by Save); do not execute them blindly.
             if (disposition==CommandDisposition::Failed) break;
         }
-        publish_ui();
+        while(!g.air_queue.empty()) {
+            auto request=std::move(g.air_queue.front());g.air_queue.pop_front();
+            if(execute_selected(g.selection,request,[](const std::string& action){(void)air_command(action);},[](const char* error){g.feedback=error;})==CommandDisposition::Stale)g.feedback="Vehicle changed; Airfit action ignored.";
+        }
+        tick_airfit(dt);publish_ui();
     } catch (const std::exception& e) {
         invalidate_selection(); // Never keep a previous car on an observation/tick failure.
         log(VISE_LOG_ERROR,std::string("VI-Stance observation/tick refused: ")+e.what());
@@ -443,8 +476,10 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         if (const auto rc=api.check();rc!=VISE_OK) return rc;
         if (!api.has_capability("script_tick")) return VISE_ERR_NOT_SUPPORTED;
         if (g.host) return VISE_ERR_ALREADY_REGISTERED;
-        if (const auto rc=vise::fill_info(info,"vi-stance","0.7.1-alpha.1","TeamX");rc!=VISE_OK) return rc;
+        if (const auto rc=vise::fill_info(info,"vi-stance","0.8.0-alpha.1","TeamX");rc!=VISE_OK) return rc;
         g.home=module_home(); g.store=std::make_unique<ProfileStore>(g.home/"profiles");
+        g.air_store=std::make_unique<AirfitStore>(g.home/"airlift");
+        try{g.air_bindings=g.air_store->load_bindings();}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}
         g.host=host;
         std::string geometry_error;
         const bool geometry_ready=initialize_geometry_backend(geometry_error);
@@ -470,6 +505,6 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     g.geometry={};g.retained.clear();g.identity.reset();g.observation={};
     g.pending={};g.applied={};g.geometry_applied=false;g.selection.advance();
     g.profile_loaded=false;g.player={};
-    g.elapsed=0;g.ui_poll=0;g.store.reset();publish_ui(false);g.host=nullptr;
-    std::lock_guard lock(g.mutex); g.queue.clear();
+    g.elapsed=0;g.ui_poll=0;g.air={};g.air_bindings={};g.air_keys.fill(false);g.air_capture=-1;g.air_store.reset();g.store.reset();publish_ui(false);g.host=nullptr;
+    std::lock_guard lock(g.mutex); g.queue.clear();g.air_queue.clear();
 }

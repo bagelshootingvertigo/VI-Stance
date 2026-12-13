@@ -9,7 +9,7 @@ import zipfile
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--version', default='v0.7.1-alpha.1')
+parser.add_argument('--version', default='v0.8.0-alpha.1')
 parser.add_argument('--binary', type=Path, default=root/'build/Release/vi-stance.asi')
 parser.add_argument('--out', type=Path, default=root/'dist')
 args = parser.parse_args()
@@ -19,6 +19,9 @@ data = args.binary.read_bytes()
 assert data[:2] == b'MZ', 'Plugin is not a PE binary'
 pe = struct.unpack_from('<I', data, 0x3c)[0]
 assert data[pe:pe+4] == b'PE\0\0' and struct.unpack_from('<H', data, pe+4)[0] == 0x8664, 'Expected Windows x64'
+assert args.version.removeprefix('v').encode('ascii') in data, 'Plugin version does not match package version'
+template = (root/'ui/vi_stance.luau').read_text(encoding='utf-8')
+assert 'VI-Stance '+args.version.removeprefix('v') in template, 'UI version does not match package version'
 files = {
     'plugins/vi-stance.asi': args.binary,
     'plugins/vi-stance/README.md': root/'README.md',
@@ -29,6 +32,7 @@ files = {
     'plugins/vi-stance/docs/profiles.md': root/'docs/profiles.md',
     'plugins/vi-stance/docs/geometry.md': root/'docs/geometry.md',
     'plugins/vi-stance/docs/ui.md': root/'docs/ui.md',
+    'plugins/vi-stance/docs/airfit.md': root/'docs/airfit.md',
     'plugins/vi-stance/ui/vi_stance.luau': root/'ui/vi_stance.luau',
 }
 assert not any(Path(name).name in {'vise-menu.asi','vise-luau.asi','vise_core.dll','xinput1_4.dll'} for name in files)

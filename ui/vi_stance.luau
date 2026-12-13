@@ -19,6 +19,143 @@ local state = { online = false, selected = false, loaded = false, applied = fals
     values = {0, 0, 0, 100, 100, 0, 0, 0, 100, 100}, generation = "0000000000000000", ack = 0,
     plate = "", model = "", feedback = "Waiting for VI-Stance" }
 
+-- Independent pointer controls use official draw primitives. VISE's hidden
+-- HUD does not receive ImGui mouse-button events; never change its shared
+-- bridge or open the trainer just to make this separate panel clickable.
+local nativeUI = vise.ui
+local panel = {}
+local canvas = nil
+local colors = {}
+local pointerRelease, pointerWheel, pointerReady = 0, 0, false
+local scroll, contentHeight, lastSelected = 0, 0, 1
+local function pointerMode()
+    return state.pointer and bit32.band(state.pointer.flags, 1) ~= 0
+end
+local function dimensions(text)
+    local ok, w, h = pcall(nativeUI.measure_text, text)
+    if ok and type(w) == "number" and type(h) == "number" then return w, h end
+    return #text * 7.5, 15
+end
+panel.measure_text = dimensions
+local function colorOf(name, fallback)
+    for i = #colors, 1, -1 do if colors[i][1] == name then return colors[i][2] end end
+    return fallback
+end
+function panel.push_color(name, r, g, b, a)
+    if not pointerMode() then return nativeUI.push_color(name,r,g,b,a) end
+    table.insert(colors,{name,{r,g,b,a}})
+end
+function panel.pop_color(count)
+    if not pointerMode() then return nativeUI.pop_color(count) end
+    for _ = 1, count do table.remove(colors) end
+end
+local function item(w,h)
+    local c = canvas
+    local x,y = c.left,c.nextY
+    if c.inline then x,y = c.lastX + c.lastW + 7,c.lastY end
+    c.inline=false
+    c.lastX,c.lastY,c.lastW=x,y,w
+    c.nextY=math.max(c.nextY,y+h+5)
+    return x,y
+end
+local function command(kind, ...)
+    table.insert(canvas.commands,{kind,...})
+end
+function panel.same_line()
+    if not canvas then return nativeUI.same_line() end
+    canvas.inline=true
+end
+function panel.text(text)
+    if not canvas then return nativeUI.text(text) end
+    local w,h=dimensions(text)
+    local x,y=item(w,h)
+    command("text",x,y,text,colorOf("text",{0.90,0.93,1,1}))
+end
+function panel.separator()
+    if not canvas then return nativeUI.separator() end
+    local x,y=item(canvas.width-20,4)
+    command("line",x,y+2,x+canvas.width-20,y+2,{0.14,0.36,0.46,0.8})
+end
+function panel.button(label)
+    if not canvas then return nativeUI.button(label) end
+    local text=string.gsub(label,"##.*","")
+    local w,h=dimensions(text)
+    w,h=w+16,h+6
+    local x,y=item(w,h)
+    local c,p=canvas,state.pointer
+    local screenY=y-c.scroll
+    local function inside(px,py)
+        return px>=x and px<x+w and py>=screenY and py<screenY+h and py>=c.top+27 and py<c.bottom-4
+    end
+    local hover=c.interactive and inside(p.x,p.y)
+    command("rect",x,y,w,h,colorOf(hover and "button_hover" or "button",{0.08,0.19,0.27,1}))
+    command("text",x+8,y+3,text,colorOf("text",{0.9,0.93,1,1}))
+    if c.follow and string.sub(text,1,1)==">" then c.followY=y end
+    -- Require press AND release on the same button. Ctrl/focus/menu entry
+    -- resets the release watermark; a held camera click cannot activate UI.
+    return c.click and p.release==p.press and inside(p.px,p.py) and inside(p.x,p.y)
+end
+function panel.checkbox(label,value)
+    if not canvas then return nativeUI.checkbox(label,value) end
+    local changed=panel.button((value and "[x] " or "[ ] ")..label)
+    if changed then return not value,true end
+    return value,false
+end
+function panel.window(title,draw,options)
+    if not pointerMode() then return nativeUI.window(title,draw,options) end
+    local p=state.pointer
+    local width=math.min(options.w or 640,math.max(300,p.width-24))
+    local x,y=12,12
+    local height=math.max(160,p.height-24)
+    local interactive=state.online and bit32.band(p.flags,2)~=0 and bit32.band(p.flags,4)==0
+    if not interactive or not pointerReady then pointerRelease=p.release pointerWheel=p.wheel end
+    local click=interactive and pointerReady and p.release~=0 and p.release~=pointerRelease
+    if interactive and p.x>=x and p.x<x+width and p.y>=y and p.y<y+height then
+        scroll=math.clamp(scroll-(p.wheel-pointerWheel)/120*66,0,math.max(0,contentHeight-height+32))
+    end
+    pointerRelease,pointerWheel,pointerReady=p.release,p.wheel,interactive
+    local c={commands={},left=x+10,top=y,width=width,nextY=y+34,bottom=y+height,scroll=scroll,
+        interactive=interactive,click=click,follow=selected~=lastSelected}
+    canvas=c
+    draw()
+    canvas=nil
+    contentHeight=c.nextY-y+8
+    height=math.min(height,contentHeight)
+    if c.followY then
+        if c.followY-scroll<y+32 then scroll=c.followY-y-32
+        elseif c.followY-scroll>y+height-35 then scroll=c.followY-y-height+35 end
+    end
+    lastSelected=selected
+    scroll=math.clamp(scroll,0,math.max(0,contentHeight-height))
+    nativeUI.draw_rect(x,y,width,height,0.035,0.055,0.09,0.97,5)
+    nativeUI.draw_rect(x,y,width,25,0.06,0.19,0.30,1,4)
+    nativeUI.draw_text(x+10,y+5,title,0.90,0.96,1,1)
+    -- The public clip API is optional on older official VISE. Per-item
+    -- clipping below still keeps hitboxes and drawing within the viewport.
+    local clipped=false
+    if nativeUI.push_clip_rect then clipped=pcall(nativeUI.push_clip_rect,x,y+27,width,height-31,true) end
+    for _,v in ipairs(c.commands) do
+        local sy=v[3]-c.scroll
+        if sy>=y+27 and sy<y+height-4 then
+            if v[1]=="rect" then nativeUI.draw_rect(v[2],sy,v[4],v[5],table.unpack(v[6]))
+            elseif v[1]=="text" then nativeUI.draw_text(v[2],sy,v[4],table.unpack(v[5]))
+            else nativeUI.draw_line(v[2],sy,v[4],v[5]-c.scroll,table.unpack(v[6])) end
+        end
+    end
+    if clipped then nativeUI.pop_clip_rect(1) end
+    if contentHeight>height then
+        local bar=math.max(20,(height-32)*(height-32)/contentHeight)
+        local by=y+28+(height-36-bar)*scroll/math.max(1,contentHeight-height)
+        nativeUI.draw_rect(x+width-5,by,3,bar,0.14,0.64,0.83,0.9,1)
+    end
+    if interactive then
+        nativeUI.draw_line(p.x,p.y,p.x+4,p.y+17,1,1,1,1)
+        nativeUI.draw_line(p.x,p.y,p.x+13,p.y+10,1,1,1,1)
+        nativeUI.draw_line(p.x+4,p.y+17,p.x+7,p.y+10,1,1,1,1)
+        nativeUI.draw_line(p.x+7,p.y+10,p.x+13,p.y+10,1,1,1,1)
+    end
+end
+
 local rows = {
     {label = "Front ride height", key = "front_height", camber = false},
     {label = "Front camber", key = "front_camber", camber = true},
@@ -37,18 +174,25 @@ local actions = {
     {label = "Reset all", command = "reset"},
     {label = "Delete profile", command = "erase"},
 }
-local selectable = #rows + #actions
+local airActions = {
+    "air_apply_1", "air_save_1", "air_bind_1", "air_unbind_1",
+    "air_apply_2", "air_save_2", "air_bind_2", "air_unbind_2",
+    "air_apply_3", "air_save_3", "air_bind_3", "air_unbind_3",
+    "air_auto", "air_moving", "air_stopped", "air_order_front", "air_order_rear", "air_order_all",
+    "air_faster", "air_slower",
+}
+local selectable = #rows + #actions + #airActions
 
 local function textAt(bytes, offset, length)
     return (string.gsub(buffer.readstring(bytes, offset, length), "%z.*", ""))
 end
 
 local function snapshot()
-    local bytes = vise.memory.read(ADDRESS, 256)
+    local bytes = vise.memory.read(ADDRESS, 512)
     if not bytes then return nil end
     local revision = buffer.readu32(bytes, 0)
     if revision % 2 ~= 0 or buffer.readu32(bytes, 4) ~= 0x56535436
-        or buffer.readu32(bytes, 8) ~= 2 or textAt(bytes, 52, 16) ~= SESSION then
+        or buffer.readu32(bytes, 8) ~= 3 or textAt(bytes, 52, 16) ~= SESSION then
         return nil
     end
     local after = vise.memory.read(ADDRESS, 4)
@@ -58,8 +202,23 @@ local function snapshot()
     for i = 1, 6 do old[i] = buffer.readi32(bytes, 20 + (i - 1) * 4) end
     local values = {old[1], old[2], old[3], buffer.readi32(bytes, 224), buffer.readi32(bytes, 228),
         old[4], old[5], old[6], buffer.readi32(bytes, 232), buffer.readi32(bytes, 236)}
+    local airFlags = buffer.readu32(bytes, 256)
+    local air = {automatic = bit32.band(airFlags, 1) ~= 0,
+        transition = bit32.band(airFlags, 4) ~= 0, manual = bit32.band(airFlags, 8) ~= 0,
+        order = buffer.readi32(bytes, 260),
+        duration = buffer.readi32(bytes, 264), moving = buffer.readi32(bytes, 268), stopped = buffer.readi32(bytes, 272),
+        active = buffer.readi32(bytes, 276), mask = buffer.readu32(bytes, 280), capture = buffer.readi32(bytes, 284),
+        progress = buffer.readi32(bytes, 288), speed = buffer.readi32(bytes, 292), binds = {}, presets = {}}
+    for i = 1, 3 do
+        air.binds[i] = {buffer.readi32(bytes, 368 + (i - 1) * 8), buffer.readi32(bytes, 372 + (i - 1) * 8)}
+        air.presets[i] = {}
+        for j = 1, 6 do air.presets[i][j] = buffer.readi32(bytes, 296 + (i - 1) * 24 + (j - 1) * 4) end
+    end
     return {
-        online = bit32.band(flags, 1) ~= 0,
+        pointer = {flags = buffer.readu32(bytes, 392), x = buffer.readi32(bytes, 396), y = buffer.readi32(bytes, 400),
+            width = buffer.readi32(bytes, 404), height = buffer.readi32(bytes, 408), press = buffer.readu32(bytes, 412),
+            release = buffer.readu32(bytes, 416), px = buffer.readi32(bytes, 420), py = buffer.readi32(bytes, 424), wheel = buffer.readi32(bytes, 428)},
+        air = air, online = bit32.band(flags, 1) ~= 0,
         selected = bit32.band(flags, 2) ~= 0,
         loaded = bit32.band(flags, 4) ~= 0,
         applied = bit32.band(flags, 8) ~= 0,
@@ -84,7 +243,8 @@ if type(stored) == "table" then
 end
 
 local function enqueue(command)
-    if not state.online or not state.selected or not state.loaded then
+    local global = string.sub(command, 1, 9) == "air_bind_" or string.sub(command, 1, 11) == "air_unbind_"
+    if not state.online or (not global and (not state.selected or not state.loaded)) then
         localMessage = "Enter a supported four-wheel car first."
         return
     end
@@ -116,7 +276,7 @@ end
 local function action(index)
     if index == 4 and not confirmDelete then
         confirmDelete = true
-        localMessage = "Press Delete profile again to confirm."
+        localMessage = "Press Delete profile again to remove the profile AND Airfit presets."
         return
     end
     enqueue(actions[index].command)
@@ -160,10 +320,10 @@ vise.on_tick(function(dt)
         repeats = {}
     end
     if visible then
-        if vise.input.just_pressed("ESCAPE") or vise.input.pad_just_pressed("B") then
+        if (not state.air or state.air.capture == 0) and (vise.input.just_pressed("ESCAPE") or vise.input.pad_just_pressed("B")) then
             visible = false
             confirmDelete = false
-        else
+        elseif not state.air or state.air.capture == 0 then
             if repeatInput("UP", "DPAD_UP") then selected = (selected + selectable - 2) % selectable + 1 confirmDelete = false end
             if repeatInput("DOWN", "DPAD_DOWN") then selected = selected % selectable + 1 confirmDelete = false end
             if selected <= #rows then
@@ -171,7 +331,9 @@ vise.on_tick(function(dt)
                 if repeatInput("RIGHT", "DPAD_RIGHT") then enqueue(rows[selected].key .. "_up") end
             end
             if vise.input.just_pressed("ENTER") or vise.input.pad_just_pressed("A") then
-                if selected <= #rows then enqueue(rows[selected].key .. "_reset") else action(selected - #rows) end
+                if selected <= #rows then enqueue(rows[selected].key .. "_reset")
+                elseif selected <= #rows + #actions then action(selected - #rows)
+                else enqueue(airActions[selected - #rows - #actions]) end
             end
             if vise.input.is_down("CTRL") and vise.input.just_pressed("S") then enqueue("save") end
         end
@@ -191,68 +353,119 @@ end)
 
 local function rowText(index, row, value)
     local label = (selected == index and "> " or "  ") .. row.label
-    local ok, left = pcall(vise.ui.measure_text, label)
-    local okValue, right = pcall(vise.ui.measure_text, value)
-    local okSpace, space = pcall(vise.ui.measure_text, " ")
+    local ok, left = pcall(panel.measure_text, label)
+    local okValue, right = pcall(panel.measure_text, value)
+    local okSpace, space = pcall(panel.measure_text, " ")
     if ok and okValue and okSpace and space > 0 then
         return label .. string.rep(" ", math.clamp(math.floor((220 - left - right) / space), 1, 80)) .. value
     end
     return string.format("%s %-18s %8s", selected == index and ">" or " ", row.label, value)
 end
 
+local function bindName(binding)
+    local key, mods = binding[1], binding[2]
+    if key == 0 then return "Unbound" end
+    local name
+    if key >= 48 and key <= 90 then name = string.char(key)
+    elseif key >= 112 and key <= 135 then name = "F" .. tostring(key - 111)
+    elseif key >= 96 and key <= 105 then name = "Num" .. tostring(key - 96)
+    else name = ({[8]="Backspace",[9]="Tab",[13]="Enter",[27]="Esc",[32]="Space",[37]="Left",[38]="Up",[39]="Right",[40]="Down",[46]="Delete"})[key] or ("VK " .. tostring(key)) end
+    return (bit32.band(mods,1) ~= 0 and "Ctrl+" or "") .. (bit32.band(mods,2) ~= 0 and "Shift+" or "") .. (bit32.band(mods,4) ~= 0 and "Alt+" or "") .. name
+end
+local function airSelected(command)
+    for i, value in ipairs(airActions) do if value == command then return selected == #rows + #actions + i end end
+    return false
+end
+local function airButton(label, command)
+    if airSelected(command) then label = "> " .. label end
+    if panel.button(label .. "##" .. command) then enqueue(command) end
+end
+local function drawAirfit()
+    local air = state.air
+    if not air then return end
+    panel.separator()
+    panel.text("AIRFIT - height / camber / track (front + rear)")
+    for i = 1, 3 do
+        local saved = bit32.band(air.mask, bit32.lshift(1, i - 1)) ~= 0
+        local values = air.presets[i]
+        panel.text("Preset " .. i .. (air.active == i and " [selected]" or "") .. (saved and string.format(" - height F %d / R %d mm",values[1],values[4]) or " - empty"))
+        airButton("Apply " .. i, "air_apply_" .. i); panel.same_line()
+        airButton("Save Preset " .. i, "air_save_" .. i); panel.same_line()
+        airButton("Bind: " .. bindName(air.binds[i]), "air_bind_" .. i); panel.same_line()
+        airButton("Clear bind", "air_unbind_" .. i)
+    end
+    if air.capture > 0 then panel.text("Preset " .. air.capture .. ": press a key; Ctrl/Shift/Alt allowed. Escape cancels.") end
+    local _, autoChanged = panel.checkbox((airSelected("air_auto") and "> " or "") .. "Automatic stop / moving##air_auto", air.automatic)
+    if autoChanged then enqueue("air_auto") end
+    airButton("Moving: Preset " .. air.moving, "air_moving"); panel.same_line()
+    airButton("Stopped: Preset " .. air.stopped, "air_stopped")
+    panel.text("Transition order:")
+    airButton((air.order == 1 and "[x] " or "[ ] ") .. "Front first", "air_order_front"); panel.same_line()
+    airButton((air.order == 2 and "[x] " or "[ ] ") .. "Rear first", "air_order_rear"); panel.same_line()
+    airButton((air.order == 0 and "[x] " or "[ ] ") .. "All four", "air_order_all")
+    panel.text(string.format("Total transition time: %.2f s", air.duration / 1000))
+    airButton("Duration -", "air_faster"); panel.same_line(); airButton("Duration +", "air_slower")
+    if air.transition then panel.text(string.format("Transition: %d%%", math.floor(air.progress / 10)))
+    elseif air.manual and air.automatic then panel.text("Manual override until the next stop / moving change.") end
+end
+
 vise.ui.on_hud(function()
-    if not visible then return end
-    vise.ui.push_color("window_bg", 0.035, 0.055, 0.09, 0.97)
-    vise.ui.push_color("title_bg", 0.06, 0.19, 0.30, 1)
-    vise.ui.push_color("border", 0.14, 0.64, 0.83, 0.9)
-    vise.ui.push_color("button", 0.08, 0.19, 0.27, 1)
-    vise.ui.push_color("button_hover", 0.12, 0.42, 0.58, 1)
-    vise.ui.window("VI-Stance 0.7.1-alpha.1", function()
-        if not state.online then vise.ui.text("VI-Stance is not ready.")
-        elseif not state.selected then vise.ui.text("Enter a supported four-wheel car.")
+    if not visible then pointerReady=false return end
+    panel.push_color("window_bg", 0.035, 0.055, 0.09, 0.97)
+    panel.push_color("title_bg", 0.06, 0.19, 0.30, 1)
+    panel.push_color("border", 0.14, 0.64, 0.83, 0.9)
+    panel.push_color("button", 0.08, 0.19, 0.27, 1)
+    panel.push_color("button_hover", 0.12, 0.42, 0.58, 1)
+    panel.window("VI-Stance 0.8.0-alpha.1", function()
+        if not state.online then panel.text("VI-Stance is not ready.")
+        elseif not state.selected then panel.text("Enter a supported four-wheel car.")
         else
-            vise.ui.text("Vehicle: " .. state.plate)
-            vise.ui.text(state.applied and "Settings applied" or "Waiting for vehicle geometry...")
+            panel.text("Vehicle: " .. state.plate)
+            panel.text(state.applied and "Settings applied" or "Waiting for vehicle geometry...")
         end
-        if state.online then vise.ui.text(state.input_locked and "Game input locked" or "Acquiring game input...") end
-        vise.ui.separator()
+        if state.online then
+            local camera = state.pointer and bit32.band(state.pointer.flags, 4) ~= 0
+            panel.text(state.input_locked and (camera and "CAMERA (Ctrl held) - release Ctrl to return to UI" or "Driving/actions locked; hold Ctrl for camera") or "Acquiring game input...")
+        end
+        panel.separator()
         for i, row in ipairs(rows) do
-            if i == 1 then vise.ui.text("FRONT") elseif i == 6 then vise.ui.separator() vise.ui.text("REAR") end
+            if i == 1 then panel.text("FRONT") elseif i == 6 then panel.separator() panel.text("REAR") end
             local value = "--"
             if state.selected then
                 value = row.percent and string.format("%d%%", state.values[i]) or
                     row.camber and string.format("%.1f deg", state.values[i] / 10) or string.format("%d mm", state.values[i])
             end
-            vise.ui.push_color("text", selected == i and 0.35 or 0.90, selected == i and 0.87 or 0.93, 1, 1)
-            vise.ui.text(rowText(i, row, value))
-            vise.ui.same_line()
-            if vise.ui.button("RESET##" .. row.key) then enqueue(row.key .. "_reset") end
-            vise.ui.same_line()
-            if vise.ui.button("-##" .. row.key) then enqueue(row.key .. "_down") end
-            vise.ui.same_line()
-            if vise.ui.button("+##" .. row.key) then enqueue(row.key .. "_up") end
-            vise.ui.pop_color(1)
+            panel.push_color("text", selected == i and 0.35 or 0.90, selected == i and 0.87 or 0.93, 1, 1)
+            panel.text(rowText(i, row, value))
+            panel.same_line()
+            if panel.button("RESET##" .. row.key) then enqueue(row.key .. "_reset") end
+            panel.same_line()
+            if panel.button("-##" .. row.key) then enqueue(row.key .. "_down") end
+            panel.same_line()
+            if panel.button("+##" .. row.key) then enqueue(row.key .. "_up") end
+            panel.pop_color(1)
         end
-        vise.ui.separator()
+        panel.separator()
         for i, item in ipairs(actions) do
             local label = item.label
             if i == 4 and confirmDelete then label = "Confirm deletion" end
             if selected == i + #rows then label = "> " .. label end
-            if vise.ui.button(label .. "##action" .. tostring(i)) then action(i) end
-            if i < #actions then vise.ui.same_line() end
+            if panel.button(label .. "##action" .. tostring(i)) then action(i) end
+            if i < #actions then panel.same_line() end
         end
-        if localMessage ~= "" then vise.ui.text(localMessage)
-        elseif pendingEdits() then vise.ui.text("Applying changes...")
-        elseif state.feedback ~= "" then vise.ui.text(state.feedback) end
-        vise.ui.separator()
-        vise.ui.text("F6: close  |  Up/Down: select  |  Left/Right: adjust")
-        vise.ui.text("Enter/A: RESET or selected action  |  Ctrl+S: save")
-        vise.ui.text("Height/track: -200 to +200 mm, step 5 mm | Camber: 0.1 deg")
-        vise.ui.text("Diameter: 75-120% | Wheel width: 75-150% | step 1%, RESET 100%")
-        vise.ui.text("Wheel size: tire + rim. Ride height remains a separate setting.")
-        if vise.ui.button("Close##stance") then visible = false confirmDelete = false end
+        drawAirfit()
+        if localMessage ~= "" then panel.text(localMessage)
+        elseif pendingEdits() then panel.text("Applying changes...")
+        elseif state.feedback ~= "" then panel.text(state.feedback) end
+        panel.separator()
+        panel.text("F6: close | Mouse: UI | Hold Ctrl: camera | Wheel: scroll")
+        panel.text("Enter/A: RESET or selected action  |  Ctrl+S: save")
+        panel.text("Height/track: -200 to +200 mm, step 5 mm | Camber: 0.1 deg")
+        panel.text("Diameter: 75-120% | Wheel width: 75-150% | step 1%, RESET 100%")
+        panel.text("Wheel size: tire + rim. Ride height remains a separate setting.")
+        if panel.button("Close##stance") then visible = false confirmDelete = false end
     end, {x = 40, y = 110, w = 640, h = 0, auto_resize = true, no_resize = true})
-    vise.ui.pop_color(5)
+    panel.pop_color(5)
     lastRenderAt = clock
 end)
 

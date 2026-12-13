@@ -8,6 +8,7 @@
 #include "vi_stance/profile.hpp"
 #include "vi_stance/geometry_math.hpp"
 #include "vi_stance/visual_scale.hpp"
+#include "vi_stance/airfit.hpp"
 
 namespace vi_stance {
 struct WheelObservation {
@@ -45,6 +46,9 @@ struct GeometryBinding {
 };
 bool bind_geometry(const VehicleObservation&, GeometryBinding&, std::string& error) noexcept;
 bool apply_geometry(GeometryBinding&, Profile adjustment, std::string& error) noexcept;
+bool apply_airfit_geometry(GeometryBinding&,Profile,const Stance&,std::string& error) noexcept;
+bool capture_airfit_reference(const GeometryBinding&,std::array<int,2>&,std::string& error) noexcept;
+bool apply_controlled_airfit_geometry(GeometryBinding&,Profile,const Stance&,const std::array<int,2>&,bool maintain_dimensions,std::string& error) noexcept;
 bool recover_geometry(GeometryBinding&, const VehicleObservation&, std::string& error) noexcept;
 // Reconcile only verified replacement storage; never capture our own offset
 // as a new baseline. Also used by CPU-only lifetime regression tests.
