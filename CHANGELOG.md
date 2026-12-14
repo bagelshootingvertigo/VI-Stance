@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Phone app
+
+- Add `phone-app/`: Stance, an optional app on the in-game phone (VISE 0.5.0) that replaces the F6 panel and
+  speaks the same UI protocol. The plugin is unchanged.
+
 ## v0.8.1-alpha.1 — Parked / engine-off preset
 
 - Add a per-vehicle Parked preset selector (Off or slot 1/2/3) to Airfit automatic mode.

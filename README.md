@@ -133,6 +133,14 @@ Select **Save profile** to keep all ten values across sessions. A row RESET or
 **Reload profile** discards prepared changes for the saved version. **Delete profile**
 removes that car's saved settings, zeroes height/track/camber and restores dimensions to 100%.
 
+## Phone app (optional)
+
+[`phone-app/`](phone-app/README.md) holds Stance, an app on the in-game phone (VISE 0.5.0) that replaces the
+F6 panel: an air-suspension controller with the car drawn live, presets, Airfit, sequence and profiles. It
+speaks the same UI protocol and replaces `ui/vi_stance.luau` only when installed; nothing in the plugin
+changes for it. The car and rim pictures it can show are made from the game's models and are not in this
+repository (`phone-app/tools/carpics/` makes them).
+
 ## Persistence and limits
 
 Exiting a car keeps its live settings, including unsaved edits. Re-entry reuses
