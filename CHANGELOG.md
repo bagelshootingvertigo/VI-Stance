@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — On-foot selection
+
+- Keep the car just left selected while it is the player's last vehicle and within 30 m, so a UI
+  such as a phone app can keep adjusting it on foot. Walking away or entering another vehicle ends
+  the selection as before; queued actions still carry the selection generation.
+
 ## v0.8.1-alpha.1 — Parked / engine-off preset
 
 - Add a per-vehicle Parked preset selector (Off or slot 1/2/3) to Airfit automatic mode.

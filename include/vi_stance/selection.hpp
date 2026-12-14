@@ -34,6 +34,17 @@ private:
     std::atomic<std::uint64_t> generation_{0};
 };
 
+// On foot, the car the player just left stays selected while it is still the player's last
+// vehicle and within this range, so a UI (a phone app, say) can keep adjusting it. Walking
+// away, or entering any other vehicle, ends the selection as before.
+inline constexpr float kOnFootSelectionRangeMeters = 30.0f;
+
+inline bool keeps_selection_on_foot(bool has_selection, bool last_vehicle_is_selected,
+                                    float distance_meters) noexcept {
+    return has_selection && last_vehicle_is_selected && distance_meters >= 0.0f &&
+        distance_meters <= kOnFootSelectionRangeMeters;
+}
+
 enum class CommandDisposition { Completed, Stale, Failed };
 
 // Command failures are deliberately not observation failures: this boundary

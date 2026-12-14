@@ -2,8 +2,10 @@
 
 ## Persistent vehicle lifetime
 
-Menu selection and geometry ownership have separate lifetimes. Exit invalidates
-queued menu actions but retains the instance binding and ten prepared values.
+Menu selection and geometry ownership have separate lifetimes. On foot, the car just left stays
+selected while it is the player's last vehicle and within 30 m (`kOnFootSelectionRangeMeters`);
+walking further away or entering another vehicle invalidates queued menu actions but retains the
+instance binding and ten prepared values.
 On-foot ticks maintain retained cars, and re-entry reuses the captured baseline
 instead of binding an already-adjusted vehicle again. Reset/Delete are the
 explicit ways to restore zero offsets and 100% dimensions; the plugin no longer restores on exit,
