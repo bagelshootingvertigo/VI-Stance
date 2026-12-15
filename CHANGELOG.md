@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Phone app
+
+- Add `phone-app/`: Stance, an optional app on the in-game phone (VISE 0.5.0) in addition to the F6 panel.
+- `ui/vi_stance.luau` starts it when its files are installed and gives it the panel's command queue, so F6 and
+  the phone app work side by side. Without the app the panel is unchanged; the plugin is unchanged.
+
 ## v0.8.1-alpha.1 — Parked / engine-off preset
 
 - Add a per-vehicle Parked preset selector (Off or slot 1/2/3) to Airfit automatic mode.
