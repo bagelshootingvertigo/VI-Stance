@@ -273,6 +273,29 @@ local function pendingEdits()
     return false
 end
 
+-- Optional phone app (phone-app/): when its files are installed it runs beside this panel, in this
+-- script, and sends its commands through this panel's queue. F6 keeps working; without the app
+-- nothing changes.
+local phone = nil
+do
+    local found, PhoneApp = pcall(require, "vise_stance_app")
+    if found and type(PhoneApp) == "table" and type(PhoneApp.new) == "function" then
+        local made, app = pcall(PhoneApp.new, {address = ADDRESS, session = SESSION,
+            read = function(address, size)
+                local ok, bytes = pcall(vise.memory.read, address, size)
+                return ok and bytes or nil
+            end,
+            queue = function(command)
+                if not state.online or #pending >= 32 then return false end
+                nextId = math.max(nextId, state.ack) + 1
+                table.insert(pending, {id = nextId, session = SESSION, generation = state.generation, command = command})
+                dirty = true
+                return true
+            end})
+        if made then phone = app else vise.log("VI-Stance: the phone app did not start: " .. tostring(app)) end
+    end
+end
+
 local function action(index)
     if index == 4 and not confirmDelete then
         confirmDelete = true
@@ -338,6 +361,7 @@ vise.on_tick(function(dt)
             if vise.input.is_down("CTRL") and vise.input.just_pressed("S") then enqueue("save") end
         end
     end
+    if phone then phone.tick(dt) end
     -- A short renewable lease releases gameplay even if this script crashes,
     -- hot-reloads, or stops getting ticks. Control reports are not car edits.
     if visible ~= reportedVisible or (visible and clock - lastHeartbeat >= 0.25) then
@@ -472,7 +496,8 @@ vise.ui.on_hud(function()
     lastRenderAt = clock
 end)
 
-vise.on_unload(function()
+vise.on_unload(function(reason)
+    if phone then phone.unload(reason) end
     visible = false
     reportVisibility(false)
     -- Unload handlers may persist cleanup through the official storage API.
