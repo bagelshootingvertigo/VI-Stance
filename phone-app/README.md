@@ -55,23 +55,58 @@ When VI-Stance changes it, the app shows "VI-Stance is not running" until it is 
    as well (VISE's runner bundle has them).
 3. In `vise.ini`, set `enable_overlay = true` and `enable_luau_watch = true` (VI-Stance needs both).
 
-The car and rim pictures are not in this repository; make them with `tools/carpics/` (see "Car pictures").
-Without them every car is drawn from its scan and the rims plainly.
+The car and rim pictures are not in this repository (they are rendered from the game's models). Without them
+the app still works: every car is drawn from its scan and the rims plainly. Get them one of two ways (see
+"Car pictures").
 
 ## Car pictures
 
-The release zip has them. `tools/carpics/` makes them once on your PC, outside the game, from your own game
-files. Needs OpenRAGE 0.8.0 (reads the game files, only reading) and Blender 5.3 (portable zip), both
-unpacked in one folder (`STANCE_TOOLS`):
+The app needs nine picture atlases next to its tables, all in the runner's `scripts/lib/`:
 
-    STANCE_TOOLS=<that folder> sh tools/carpics/run_all.sh <GTA VI folder>
+    vise_stance_cars_1.png ... vise_stance_cars_6.png   the cars, from the side
+    vise_stance_rims_1.png ... vise_stance_rims_3.png   the rims, face-on
+    vise_stance_cars.luau, vise_stance_rimpics.luau     where each car and rim sits in the atlases
 
-It exports the body of every road vehicle (`export.sh`), renders it from the side, front to the right,
-orthographic (`render.py`), and packs the pictures into 2048x2048 atlases with the table the app reads
-(`pack.py`): `work/out/` holds the files for `scripts/lib/`, `work/sheets/` one look at each atlas.
-A second run only does what is new. Cars OpenRAGE cannot read yet are listed in `work/glb/failed.txt`.
-The rims the same way: `sh tools/carpics/rims_all.sh <GTA VI folder>` (`render_rims.py`, `pack_rims.py`,
-`rims_table.py`).
+The two tables are in this repository and match the release's atlases. Atlases you make yourself come with
+their own tables: always copy the pictures and the tables of one source together.
+
+### The easy way: download them
+
+1. Download `vise-stance-<version>-assets.zip` from the
+   [releases](https://github.com/bagelshootingvertigo/vise-stance/releases).
+2. Close the game and copy the contents of the zip's `bin\` folder into the runner's folder (`Larp/bin`),
+   replacing the files: it holds `scripts\lib\` with the nine atlases and the tables that go with them.
+
+### Making them yourself
+
+Everything runs on your PC, outside the game, and only reads the game files.
+
+1. Make one tools folder, for example `C:\stance-tools`, and unpack into it:
+   - [OpenRAGE 0.8.0](https://github.com/Two-Play/openRAGE/releases/tag/v0.8.0)
+     (`openrage-v0.8.0-windows-x86_64.zip`) into a folder `openrage`, so that this file exists:
+     `C:\stance-tools\openrage\openrage-v0.8.0-windows-x86_64\openrage.exe`
+   - [Blender 5.3.1](https://download.blender.org/release/Blender5.3/blender-5.3.1-windows-x64.zip)
+     (the portable zip), so that this file exists: `C:\stance-tools\blender-5.3.1-windows-x64\blender.exe`
+2. Open Git Bash (it comes with Git for Windows) in this repository's `phone-app` folder and run, with your
+   own GTA VI folder (the one with `game_scarlett_master.exe`):
+
+       export STANCE_TOOLS=/c/stance-tools
+       sh tools/carpics/run_all.sh 'C:\path\to\GTA VI'
+       sh tools/carpics/rims_all.sh 'C:\path\to\GTA VI'
+
+3. Copy everything in `C:\stance-tools\work\out\` (cars) and `C:\stance-tools\work\rimout\` (rims) into the
+   runner's `scripts\lib\`, replacing the tables there.
+
+What they do: `run_all.sh` exports the body of every road vehicle (`export.sh`), renders it from the side,
+front to the right, orthographic (`render.py`), and packs the pictures into 2048x2048 atlases with their
+table (`pack.py`); `work/sheets/` has one look at each atlas. `rims_all.sh` lists every rim model in the
+game's `vehicles_wheels.rpf`, exports and renders each face-on (`render_rims.py`) and packs them
+(`pack_rims.py`). A second run only does what is new. Models OpenRAGE cannot read yet are listed in
+`work/glb/failed.txt` and `work/rimglb/failed.txt`; the app draws those from the scan.
+
+`vise_stance_rims.luau` (which rim model each wheel mod item shows) is in this repository and does not need
+remaking; `rims_table.py` rebuilds it from a list of rim models and a list of the game's wheel-slot item
+hashes, should a game update add wheels.
 
 ## Tests
 
