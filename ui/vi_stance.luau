@@ -281,6 +281,7 @@ do
     local found, PhoneApp = pcall(require, "vise_stance_app")
     if found and type(PhoneApp) == "table" and type(PhoneApp.new) == "function" then
         local made, app = pcall(PhoneApp.new, {address = ADDRESS, session = SESSION,
+            panel_visible = function() return visible end,
             read = function(address, size)
                 local ok, bytes = pcall(vise.memory.read, address, size)
                 return ok and bytes or nil
@@ -361,7 +362,14 @@ vise.on_tick(function(dt)
             if vise.input.is_down("CTRL") and vise.input.just_pressed("S") then enqueue("save") end
         end
     end
-    if phone then phone.tick(dt) end
+    if phone then
+        local ok, err = pcall(phone.tick, dt)
+        if not ok then
+            pcall(phone.unload, "error")
+            phone = nil
+            vise.log("VI-Stance: optional phone disabled; F6 remains available: " .. tostring(err))
+        end
+    end
     -- A short renewable lease releases gameplay even if this script crashes,
     -- hot-reloads, or stops getting ticks. Control reports are not car edits.
     if visible ~= reportedVisible or (visible and clock - lastHeartbeat >= 0.25) then
@@ -497,7 +505,7 @@ vise.ui.on_hud(function()
 end)
 
 vise.on_unload(function(reason)
-    if phone then phone.unload(reason) end
+    if phone then pcall(phone.unload, reason) end
     visible = false
     reportVisibility(false)
     -- Unload handlers may persist cleanup through the official storage API.

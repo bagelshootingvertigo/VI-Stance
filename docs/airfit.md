@@ -105,3 +105,14 @@ existing confirmation; global key bindings are preserved.
 
 No sound controls, placeholder sound or extracted game audio are included, and
 no audio native event is called.
+
+## Physics wake during transitions (unreleased fix)
+
+The engine can sleep at rest even while programmed wheel heights reach their
+targets. Airfit now wakes the validated vehicle after successful interpolation
+frames throughout both axle phases, and for a bounded 0.5 s settling period at
+the endpoint. Static maintenance stays wake-free afterward. Reapplying the same
+preset can also wake a body stuck at an older pose. A failed native wake pauses
+logical progress rather than declaring the target reached. Easing, order,
+duration, saved values and collision/contact handling are unchanged. No velocity,
+force or teleport workaround is used. The maintainer validated the local fix in game.

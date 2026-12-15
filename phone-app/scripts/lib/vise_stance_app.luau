@@ -2143,6 +2143,11 @@ function App.new(cfg: any): any
         end
         clock += math.min(dt, 1)
         stale += math.min(dt, 1)
+        -- One input owner at a time: F6 takes priority over phone navigation.
+        if type(cfg.panel_visible) == "function" and cfg.panel_visible() then
+            if app.open then close_app() flush() end
+            return
+        end
         if not vise.native.available() then
             return
         end

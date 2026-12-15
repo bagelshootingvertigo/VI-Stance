@@ -16,6 +16,7 @@ struct SimulatedCar {
     float speed{};
     bool engine_running=true,engine_readable=true;
     int native_secondary{};double world_height{};
+    bool sleepy_physics{},wake_available=true;unsigned wakes{};Profile body_pose{};
 };
 std::map<std::uint64_t,SimulatedCar> cars;
 std::uint64_t occupied{};
@@ -33,7 +34,10 @@ vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx) {
     if(hash==vise::natives::PED::GET_VEHICLE_PED_IS_USING) {
         ctx->returns[0]=occupied;return VISE_OK;
     }
-    if(hash==vise::natives::PHYSICS::ACTIVATE_PHYSICS) return VISE_OK;
+    if(hash==vise::natives::PHYSICS::ACTIVATE_PHYSICS){
+        auto& car=cars[ctx->args[0]];if(!car.wake_available)return VISE_ERR_UNAVAILABLE;
+        ++car.wakes;if(car.sleepy_physics)car.body_pose=car.value;return VISE_OK;
+    }
     if(hash==vise::natives::ENTITY::GET_ENTITY_SPEED){ctx->returns[0]=std::bit_cast<std::uint32_t>(cars[ctx->args[0]].speed);return VISE_OK;}
     if(hash==vise::natives::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING){const auto& car=cars[ctx->args[0]];if(!car.engine_readable)return VISE_ERR_UNAVAILABLE;ctx->returns[0]=car.engine_running;return VISE_OK;}
     if(hash==vise::natives::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS) {ctx->returns[0]=switching;return VISE_OK;}
@@ -224,6 +228,44 @@ int main() {
         g.air_queue.push_back(g.selection.stamp(std::string("air_apply_2")));make_car(7,111,"AIROTHER");occupied=7;on_tick(nullptr,.05);
         check(g.air.selected==-1 && g.feedback.find("ignored")!=std::string::npos,"Stale Airfit action affected another vehicle");
         g.air_store->erase({999,"AIR TEST"});g.air_store.reset();
+        // A programmed suspension target is not the physical body's pose.
+        // Let the solver sleep between the two axle phases: no driver nudge
+        // is supplied, so the real frame updater must reactivate physics.
+        make_car(9,909,"SLEEPY");auto& sleepy=cars[9];sleepy.sleepy_physics=true;
+        const Profile high{-30,-25,10,15},low{-70,-55,10,15};
+        for(const auto order:{AirOrder::FrontFirst,AirOrder::RearFirst,AirOrder::AllFour})for(bool rise:{false,true}){
+            const auto from=rise?low:high,to=rise?high:low;
+            GeometryBinding binding;std::string error;check(bind_geometry(sleepy.observation,binding,error),"Sleepy physics binding");
+            Profile profile=from;check(apply_geometry(binding,profile,error),"Sleepy physics baseline");sleepy.body_pose=from;
+            AirVehicle air;air.loaded=true;air.config.order=order;air.transition.reset(stance_of(from));air.config.presets[0]={true,stance_of(to)};
+            start_air_preset(air,profile,sleepy.observation,0,true);bool applied=true;
+            for(int i=0;i<20;++i){tick_air_vehicle(air,binding,profile,sleepy.observation,applied,.05,false);sleepy.body_pose=sleepy.value;}
+            const auto halfway=sleepy.body_pose;
+            if(order==AirOrder::FrontFirst)check(halfway.front_height_mm==to.front_height_mm && halfway.rear_height_mm==from.rear_height_mm,"Front-first physical phase ordering changed");
+            if(order==AirOrder::RearFirst)check(halfway.rear_height_mm==to.rear_height_mm && halfway.front_height_mm==from.front_height_mm,"Rear-first physical phase ordering changed");
+            for(int i=0;i<22;++i)tick_air_vehicle(air,binding,profile,sleepy.observation,applied,.05,false);
+            check(sleepy.value==to,"Programmed endpoint missed the preset");
+            check(sleepy.body_pose==to,"Second axle physical pose stayed asleep despite correct preset values");
+            for(int i=0;i<20;++i)tick_air_vehicle(air,binding,profile,sleepy.observation,applied,.05,false);
+            const auto wakes=sleepy.wakes;
+            for(int i=0;i<20;++i)tick_air_vehicle(air,binding,profile,sleepy.observation,applied,.05,false);
+            check(sleepy.wakes==wakes,"Idle Airfit keeps physics awake after settling");
+        }
+        {
+            GeometryBinding binding;std::string error;bind_geometry(sleepy.observation,binding,error);
+            Profile profile=low;apply_geometry(binding,profile,error);sleepy.body_pose=low;
+            AirVehicle air;air.loaded=true;air.transition.reset(stance_of(low));air.config.presets[0]={true,stance_of(high)};
+            start_air_preset(air,profile,sleepy.observation,0,true);bool applied=true;sleepy.wake_available=false;
+            tick_air_vehicle(air,binding,profile,sleepy.observation,applied,.05,false);
+            check(!applied && air.transition.active() && air.transition.progress()==0,"Failed physics wake falsely advanced the transition");
+            sleepy.wake_available=true;
+            for(int i=0;i<42;++i)tick_air_vehicle(air,binding,profile,sleepy.observation,applied,.05,false);
+            check(applied && sleepy.body_pose==high,"Transition did not recover from a temporary wake failure");
+            sleepy.body_pose=low;start_air_preset(air,profile,sleepy.observation,0,true);
+            check(!air.transition.active(),"Reapplying the same preset restarted its animation");
+            tick_air_vehicle(air,binding,profile,sleepy.observation,applied,.05,false);
+            check(sleepy.body_pose==high,"Same-preset apply could not wake a body stuck at an old pose");
+        }
         for(const VehicleIdentity identity:std::array<VehicleIdentity,3>{{{123,"CAR A"},{456,"LATEIO"},{789,"LATERIG"}}})
             g.store->erase(identity);
         const auto test_directory=g.store->directory();

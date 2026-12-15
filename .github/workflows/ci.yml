@@ -17,5 +17,7 @@ jobs:
         run: python tools/fetch_official_vise.py
       - name: Actual dedicated UI + backend + official Lua integration (no game/overlay)
         run: ./build/Release/ui_runtime_tests.exe ./build/official-vise/plugins/vise-luau.asi ./ui/vi_stance.luau
+      - name: F6 survives an optional phone runtime failure (official Lua)
+        run: ./build/Release/ui_runtime_tests.exe ./build/official-vise/plugins/vise-luau.asi ./ui/vi_stance.luau broken-phone
       - name: Verify release archive excludes VISE runtime/menu components
         run: python tools/package_release.py

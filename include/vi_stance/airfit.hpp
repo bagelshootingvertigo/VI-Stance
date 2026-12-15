@@ -58,5 +58,6 @@ private:std::filesystem::path home_;
 struct AirVehicle {
     AirConfig config{};AirTransition transition{};AirAutomatic automatic{};
     bool loaded{};int selected=-1;double speed{};
+    double physics_settle_remaining{}; // runtime only; never saved in a preset
 };
 }

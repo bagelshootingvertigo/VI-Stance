@@ -1,5 +1,15 @@
 # Dedicated UI and official dependencies
 
+## Optional phone and F6 ownership (unreleased fix)
+
+F6 and the optional phone retain one shared command queue. The phone receives
+the panel visibility callback and closes its tuning view while F6 is open, so
+one input cannot trigger edits in both UIs. Its tick and unload callbacks are
+fault-isolated: an app error disables only the app and logs a message, while F6
+navigation and the gameplay input lease keep running. Missing or broken phone
+modules remain optional. The test host can exercise `broken-phone` without any
+phone dependencies; a `phone <official UI-kit dir>` fixture also loads the real app.
+
 VI-Stance v0.8 does not modify or distribute VISE core, VISE Menu or VISE Luau.
 Its window is rendered through official `vise.ui.on_hud` and draw primitives.
 The panel owns its pointer, layout and hitboxes: official VISE

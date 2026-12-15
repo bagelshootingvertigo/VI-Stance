@@ -75,8 +75,10 @@ void write_observation(const std::filesystem::path&,const VehicleObservation&){}
 }
 int wmain(int argc,wchar_t** argv){
     try {
-        check(argc==3,"Expected official vise-luau.asi and UI template paths");
-        TemporaryDirectory fixture{std::filesystem::temp_directory_path()/("vi-stance-ui-"+std::to_string(GetCurrentProcessId()))};
+        const bool broken_phone=argc==4 && std::wstring_view(argv[3])==L"broken-phone";
+        const bool with_phone=argc==5 && std::wstring_view(argv[3])==L"phone";
+        check(argc==3 || broken_phone || with_phone,"Expected module, UI template and optionally broken-phone or phone <official UI-kit dir>");
+        TemporaryDirectory fixture{std::filesystem::temp_directory_path()/("vi-stance-ui-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()))};
         const auto home=fixture.path/"bin/plugins/vi-stance";
         std::filesystem::create_directories(home/"ui");
         std::ifstream input(argv[2],std::ios::binary);
@@ -86,14 +88,24 @@ int wmain(int argc,wchar_t** argv){
         const auto at=source.find("local visible = false");check(at!=source.npos,"UI visibility initializer missing");
         source.replace(at,21,"local visible = true");
         {std::ofstream output(home/"ui/vi_stance.luau");output<<source;}
+        if(broken_phone || with_phone){
+            const auto libs=fixture.path/"bin/scripts/lib";std::filesystem::create_directories(libs);
+            if(broken_phone){std::ofstream f(libs/"vise_stance_app.luau");f<<"return {new=function() return {tick=function() error('intentional phone failure fixture') end,unload=function() end} end}";}
+            else {
+                check(std::wstring_view(argv[3])==L"phone","Unknown phone fixture");
+                const auto phone=std::filesystem::path(argv[2]).parent_path().parent_path()/"phone-app/scripts/lib";
+                for(const auto& entry:std::filesystem::directory_iterator(phone))if(entry.is_regular_file())std::filesystem::copy_file(entry.path(),libs/entry.path().filename());
+                for(const auto* name:{L"ui_kit_draw.luau",L"ui_kit_font.luau"})std::filesystem::copy_file(std::filesystem::path(argv[4])/name,libs/name);
+            }
+        }
         g.home=home;g.store=std::make_unique<ProfileStore>(home/"profiles");g.air_store=std::make_unique<AirfitStore>(home/"airlift");g.ui.start(home);
         // Official VISE 0.5 extends ABI 1.x by appending optional callbacks.
         // Advertise a sufficiently sized, zero-initialized tail and only the
         // capabilities this headless host actually implements. Production SDK
         // stays ABI 1.1 so the plugin remains usable with older official hosts.
-        struct HostFixture {vise_host_api_v1 api{};std::array<void*,32> optional{};} fixture_host;
+        struct HostFixture {vise_host_api_v1 api{};std::array<void*,64> optional{};} fixture_host;
         static_assert(offsetof(HostFixture,optional)==sizeof(vise_host_api_v1));
-        auto& host=fixture_host.api;host.size=sizeof(fixture_host);host.abi_major=VISE_ABI_MAJOR;host.abi_minor=5;
+        auto& host=fixture_host.api;host.size=sizeof(fixture_host);host.abi_major=VISE_ABI_MAJOR;host.abi_minor=6;
         host.log=logger;host.query_capability=capability;host.register_tick=reg;host.unregister_tick=unreg;host.invoke_native=native;
         g.host=&host;on_tick(nullptr,0.5);check(g.identity.has_value(),"Initial C++ car selection");
         g.pending={-20,15,30,-10,-10,5};apply_pending();publish_ui();
@@ -209,6 +221,7 @@ int wmain(int argc,wchar_t** argv){
         shutdown(&host);FreeLibrary(module);g.input.uninstall();g.host=nullptr;g.store.reset();
         check(!g.input.active(GetTickCount64()),"Shutdown left gameplay input blocked");
         for(const auto& message:messages)check(message.find("Luau load failed")==std::string::npos && message.find("Luau UI failed")==std::string::npos,"Lua script/runtime reported an error");
+        if(broken_phone)check(std::any_of(messages.begin(),messages.end(),[](const auto& text){return text.find("optional phone disabled; F6 remains available")!=std::string::npos;}),"Phone-failure isolation was not actually exercised");
         std::cout<<"PASS: unmodified VISE Lua + actual UI/backend; independent HUD mouse clicks, Ctrl/drag rejection, scroll, Airfit, ten controls, stale selection and leases; no game/GPU\n";
     }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}
 }

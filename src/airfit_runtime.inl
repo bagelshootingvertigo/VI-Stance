@@ -24,6 +24,7 @@ void start_air_preset(AirVehicle& air,Profile& profile,const VehicleObservation&
     const auto current=air.transition.active()?air.transition.current():stance_of(profile);
     const auto target=air.config.presets[slot].values;
     air.transition.start(current,target,air.config.duration_ms,air.config.order);air.selected=slot;
+    air.physics_settle_remaining=0.5;
     profile=with_stance(profile,target);if(manual)air.automatic.manual_override();
     if(air.transition.active())(void)vise::game::NativeInvoker(g.host).invoke_void(vise::natives::PHYSICS::ACTIVATE_PHYSICS,observation.handle);
     // Audio is deliberately excluded from this Airfit build.
@@ -31,6 +32,7 @@ void start_air_preset(AirVehicle& air,Profile& profile,const VehicleObservation&
 void cancel_air_to_current() {
     if(g.air.transition.active())g.pending=with_stance(g.pending,g.air.transition.current());
     g.air.transition.reset(stance_of(g.pending));g.air.selected=-1;g.air.automatic.manual_override();
+    g.air.physics_settle_remaining=0;
 }
 bool air_command(const std::string& command) {
     if(command=="air_bind_cancel"){g.air_capture=-1;g.feedback="Binding capture cancelled.";return true;}
@@ -109,13 +111,25 @@ void tick_air_vehicle(AirVehicle& air,GeometryBinding& geometry,Profile& profile
         }
     }
     const bool was_active=air.transition.active();
-    if(!was_active && !air_height_owned(air))return;
+    const bool settling=air.physics_settle_remaining>0;
+    if(!was_active && !air_height_owned(air) && !settling)return;
     auto candidate=air.transition;if(was_active && !candidate.advance(dt))return;
     const auto frame=was_active?candidate.current():stance_of(profile);
     std::string error;bool success=apply_air_frame(air,geometry,profile,frame,false,error);
     if(!success && recover_geometry(geometry,observation,error))success=apply_air_frame(air,geometry,profile,frame,false,error);
+    // The target can be correct while the physical body has gone to sleep.
+    // Wake after a validated frame, throughout BOTH axle phases and briefly
+    // at the endpoint. Do not reset contacts/springs or change velocity.
+    if(success && (was_active || settling) && !inv.invoke_void(vise::natives::PHYSICS::ACTIVATE_PHYSICS,observation.handle)){
+        success=false;error="Could not wake suspension physics; transition paused";
+    }
     applied=success;
-    if(success){air.transition=candidate;if(selected && was_active && !candidate.active())g.feedback="Airfit preset reached.";}
+    if(success){
+        air.transition=candidate;
+        if(was_active && !candidate.active())air.physics_settle_remaining=0.5;
+        else if(!was_active && settling)air.physics_settle_remaining=std::max(0.0,air.physics_settle_remaining-std::min(dt,0.1));
+        if(selected && was_active && !candidate.active())g.feedback="Airfit preset reached.";
+    }
     else if(selected){const auto message="Airfit paused: "+error;if(g.feedback!=message)log(VISE_LOG_WARN,message);g.feedback=message;}
 }
 void tick_airfit(double dt) {

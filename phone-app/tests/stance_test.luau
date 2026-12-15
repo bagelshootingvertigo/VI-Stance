@@ -1282,9 +1282,11 @@ print("== 15 beside VI-Stance's F6 panel (0.4.0)")
 local f6_before = count("front_height_up")
 W.f6_just.F6 = true -- VI-Stance's own panel opens
 tick()
+check(#W.frame == 0, "integration: phone navigation/drawing yields to the open F6 panel")
 W.f6_just.RIGHT = true -- its first row: front ride height up
 tick(3)
 check(count("front_height_up") == f6_before + 1, "0.4.0: F6 still opens VI-Stance's panel and its keys still work")
+check(#W.frame == 0, "integration: F6 input did not also drive the phone UI")
 W.f6_just.F6 = true -- and closes it
 tick(3)
 check(not logged("commands could not be written"), "0.4.0: nothing left unsent (every app command above went through the panel's queue)")

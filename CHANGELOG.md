@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased — Airfit physics wake and F6/phone safety
+
+- Keep suspension physics active throughout both axle phases, then for a bounded
+  0.5 s settling period, so a stopped car reaches the selected pose without a
+  throttle nudge. Covers Front first, Rear first and All four, up and down.
+- Preserve the easing, axle order, duration, preset values and wheel/contact
+  handling. Idle maintenance does not keep waking the car afterward.
+- Reapplying an unchanged preset briefly wakes a body stuck at an older pose.
+  A temporary native wake failure pauses transition progression.
+- Give F6 input priority over the optional phone; opening F6 closes the phone
+  tuning view so keys cannot operate both interfaces at once.
+- Isolate optional phone tick/unload errors so the F6 controls and input lease
+  continue working if the app fails.
+- Add sleeping-body regression cases and an actual official-Luau failure test
+  to CI. Keep the production SDK unchanged; extend only the headless test host.
+- Suspension behavior validated in game by the maintainer on the local test build.
+
 ## v0.8.2-alpha.1 — On-foot tuning, optional phone app and motorbike wheels
 
 Contributions by [bagelshootingvertigo](https://github.com/bagelshootingvertigo): [#2](https://github.com/embrayage/VI-Stance/pull/2), [#4](https://github.com/embrayage/VI-Stance/pull/4), [#5](https://github.com/embrayage/VI-Stance/pull/5).

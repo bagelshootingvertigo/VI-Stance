@@ -1,5 +1,14 @@
 # VI-Stance
 
+## Unreleased fixes — suspension transitions and F6
+
+Airfit now keeps the physical suspension active through both axle phases and
+briefly after completion. Front first / Rear first no longer need a throttle
+nudge to reach their final height at rest. Preset values and transition timing
+remain unchanged. The optional phone yields input to F6 while its panel is open;
+phone errors no longer stop F6. These fixes are in source, not the existing
+v0.8.2-alpha.1 release archive.
+
 ## v0.8.2-alpha.1 — Optional phone app, nearby tuning and motorbike wheels
 
 - Keep the car just left selected on foot while it is your last vehicle and within **30 m**.
