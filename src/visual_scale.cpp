@@ -26,7 +26,7 @@ bool cylinder(std::uintptr_t image,std::uintptr_t bound,float& radius,float& hal
         std::isfinite(radius) && std::isfinite(half_width) && radius>0.025f && radius<2 && half_width>0.005f && half_width<radius;
 }
 bool collision_plan(const WheelCollisionNatives& n,std::uintptr_t owner,const std::array<std::uintptr_t,4>& wheels,
-                    const std::array<std::array<float,4>,4>& desired,CollisionPlan& p) noexcept {
+                    const std::array<std::array<float,4>,4>& desired,CollisionPlan& p,unsigned wheel_total) noexcept {
     p={};p.rig=collision_rig(n,owner);
     std::uintptr_t owner_rig{},physics_owner{},refit_root{},model{},records{},mapping{},table{};unsigned char type{};std::uint16_t count{};
     if(!p.rig || !read(p.rig+0x170,p.controller) || !p.controller ||
@@ -37,7 +37,7 @@ bool collision_plan(const WheelCollisionNatives& n,std::uintptr_t owner,const st
        !read(p.rig+0x1a8,model) || !read(model+0x28,records) || !records)return false;
     std::array<std::array<std::uint16_t,3>,2048> map{};std::array<std::uintptr_t,2048> shapes{};
     if(!read_memory(mapping,map.data(),count*6) || !read_memory(table,shapes.data(),count*8))return false;
-    for(unsigned i=0;i<4;++i) {
+    for(unsigned i=0;i<wheel_total;++i) {
         std::uintptr_t wheel_owner{};std::uint16_t geometry{};
         if(!read(wheels[i]+0x1160,wheel_owner) || wheel_owner!=owner ||
            !read(wheels[i]+0x11a8,geometry) || geometry==0xffff || geometry>=4096 ||
@@ -87,17 +87,17 @@ bool capture_source(std::uintptr_t p,std::array<float,4>& out) noexcept {
     return read(p+0x1284,out[0]) && read(p+0x1288,out[1]) && read(p+0x128c,out[2]) && read(p+0x12a4,out[3]) && source_valid(out);
 }
 struct Controller {std::uintptr_t address{},table{},reference{};bool rim{},refresh{};};
-bool contact_owner(std::uintptr_t component,std::uintptr_t owner,const std::array<std::uintptr_t,4>& wheels) noexcept {
+bool contact_owner(std::uintptr_t component,std::uintptr_t owner,const std::array<std::uintptr_t,4>& wheels,unsigned wanted) noexcept {
     std::uintptr_t actual_owner{},wheel_list{},suspensions{};std::uint32_t count{},suspension_count{};
     if(!read(component+8,actual_owner) || (actual_owner&~std::uintptr_t{15})!=owner ||
-       !read(component+0x94,count) || count!=4 || !read(component+0x98,wheel_list) || !wheel_list ||
+       !read(component+0x94,count) || count!=wanted || !read(component+0x98,wheel_list) || !wheel_list ||
        !read(component+0x64,suspension_count) || !suspension_count || suspension_count>32 ||
        !read(component+0x68,suspensions) || !suspensions)return false;
     std::array<std::uintptr_t,32> runtimes{};
     for(unsigned i=0;i<suspension_count;++i) {
         if(!read(suspensions+i*8,runtimes[i]) || !read(runtimes[i],actual_owner) || actual_owner!=owner)return false;
     }
-    for(unsigned i=0;i<4;++i) {
+    for(unsigned i=0;i<wanted;++i) {
         std::uintptr_t wheel{},runtime{};
         if(!read(wheel_list+i*8,wheel) || wheel!=wheels[i] || !read(wheel+0x1180,runtime) ||
            std::find(runtimes.begin(),runtimes.begin()+suspension_count,runtime)==runtimes.begin()+suspension_count)return false;
@@ -106,13 +106,13 @@ bool contact_owner(std::uintptr_t component,std::uintptr_t owner,const std::arra
 }
 bool controllers(std::uintptr_t base,std::uintptr_t owner,const std::array<std::uintptr_t,4>& wheels,
                  const std::array<std::array<float,4>,4>& desired,std::array<Controller,2>& found,
-                 std::uintptr_t& fragment) noexcept {
+                 std::uintptr_t& fragment,unsigned wheel_total) noexcept {
     std::uintptr_t actual_owner{},list{};std::uint32_t count{};std::uint16_t kind{};
     if(!read(owner+0x28,fragment) || !fragment || !read(fragment+0x848,actual_owner) || actual_owner!=owner ||
        !read(fragment+0xb14,kind) || kind!=0x10 || !read(fragment+0x854,count) || count>128 ||
        !read(fragment+0x858,list) || !list)return false;
     std::array<std::uint32_t,4> ids{};
-    for(unsigned i=0;i<4;++i)if(!read(wheels[i]+0x11a4,ids[i]))return false;
+    for(unsigned i=0;i<wheel_total;++i)if(!read(wheels[i]+0x11a4,ids[i]))return false;
     unsigned mask{};
     for(unsigned i=0;i<count;++i) {
         std::uintptr_t group{};std::uint32_t n{};
@@ -125,10 +125,10 @@ bool controllers(std::uintptr_t base,std::uintptr_t owner,const std::array<std::
             if(mask&(1u<<slot))return false;
             Controller c{};c.address=p;c.rim=rim;
             std::uint32_t entries{},cached{};
-            if(!read(p+0x70,c.table) || !read(c.table+4,entries) || entries!=4 ||
-               !read(p+0x124,cached) || cached!=4 || !read(p+0x128,c.reference) || !c.reference)return false;
+            if(!read(p+0x70,c.table) || !read(c.table+4,entries) || entries!=wheel_total ||
+               !read(p+0x124,cached) || cached!=wheel_total || !read(p+0x128,c.reference) || !c.reference)return false;
             unsigned seen{};
-            for(unsigned k=0;k<4;++k) {
+            for(unsigned k=0;k<wheel_total;++k) {
                 std::uintptr_t entry{};std::uint32_t id{};unsigned char flags{};
                 if(!read(c.table+8+k*8,entry) || !read(entry,id) || !read(entry+0x8c,flags) || (flags&7)!=2)return false;
                 const auto it=std::find(ids.begin(),ids.end(),id);
@@ -143,7 +143,7 @@ bool controllers(std::uintptr_t base,std::uintptr_t owner,const std::array<std::
                            std::abs(reference-desired[wheel][1])>0.000001f ||
                            (rim && std::abs(live[1]-desired[wheel][1]*2)>0.000001f);
             }
-            if(seen!=15)return false;
+            if(seen!=(1u<<wheel_total)-1u)return false;
             found[slot]=c;mask|=1u<<slot;
         }
     }
@@ -175,9 +175,9 @@ bool refresh_contacts(const WheelDimensionNatives& n,std::uintptr_t component) n
 }
 bool resize_wheel_collisions(const WheelCollisionNatives& n,std::uintptr_t owner,
     const std::array<std::uintptr_t,4>& wheels,const std::array<std::array<float,4>,4>& desired,
-    bool validate_only,bool& changed,std::string& error,bool force_refit) noexcept {
+    bool validate_only,bool& changed,std::string& error,bool force_refit,unsigned count) noexcept {
     changed=false;CollisionPlan p{};
-    if(!n.make_unique || !n.radius || !n.refit || !collision_plan(n,owner,wheels,desired,p)) {
+    if(!n.make_unique || !n.radius || !n.refit || !collision_plan(n,owner,wheels,desired,p,count)) {
         error="Owned wheel cylinder collision unavailable";return false;
     }
     if(validate_only)return true;
@@ -186,7 +186,7 @@ bool resize_wheel_collisions(const WheelCollisionNatives& n,std::uintptr_t owner
     // engine owns these copies; never mutate the original model geometry.
     for(const auto& part:initial.parts)if(part.change && part.bound==part.shared)
         if(!unique_collision(n,initial,part)){error="Native wheel collision clone failed";return false;}
-    if(!collision_plan(n,owner,wheels,desired,p) || p.rig!=initial.rig || p.controller!=initial.controller || p.instance!=initial.instance) {
+    if(!collision_plan(n,owner,wheels,desired,p,count) || p.rig!=initial.rig || p.controller!=initial.controller || p.instance!=initial.instance) {
         error="Wheel collision lifetime changed";return false;
     }
     for(const auto& part:p.parts)if(part.change && part.bound==part.shared){error="Shared wheel collision clone refused";return false;}
@@ -196,7 +196,7 @@ bool resize_wheel_collisions(const WheelCollisionNatives& n,std::uintptr_t owner
     }
     if((changed || force_refit) && !refit_collision(n,p)){error="Native wheel collision compound refit failed";return false;}
     CollisionPlan check{};
-    if(!collision_plan(n,owner,wheels,desired,check) || check.rig!=p.rig || check.controller!=p.controller || check.instance!=p.instance ||
+    if(!collision_plan(n,owner,wheels,desired,check,count) || check.rig!=p.rig || check.controller!=p.controller || check.instance!=p.instance ||
        std::any_of(check.parts.begin(),check.parts.end(),[](const auto& part){return part.change;})) {
         error="Wheel collision dimensions did not match requested size";return false;
     }
@@ -249,10 +249,10 @@ bool initialize_wheel_dimensions(std::uintptr_t base,std::string& error) noexcep
     return true;
 }
 bool apply_wheel_dimensions(const WheelDimensionNatives& n,std::uintptr_t owner,std::uintptr_t component,const std::array<std::uintptr_t,4>& wheels,
-    std::span<WheelDimensionState,4> states,const std::array<int,4>& diameter,const std::array<int,4>& width,std::string& error,bool defer_contacts) noexcept {
+    std::span<WheelDimensionState,4> states,const std::array<int,4>& diameter,const std::array<int,4>& width,std::string& error,bool defer_contacts,unsigned count) noexcept {
     ++stats.calls;
     std::array<std::array<float,4>,4> desired{},sources{},current{},live_sources{};bool changed=false,nonneutral=false,contact_pending=false,previously_scaled=false;
-    for(unsigned i=0;i<4;++i) {
+    for(unsigned i=0;i<count;++i) {
         std::uintptr_t actual_owner{};
         if(!read(wheels[i]+0x1160,actual_owner) || actual_owner!=owner || !read(wheels[i]+0x1290,current[i]) ||
            !valid_wheel_dimensions(current[i]) || !capture_source(wheels[i],live_sources[i]) ||
@@ -267,17 +267,17 @@ bool apply_wheel_dimensions(const WheelDimensionNatives& n,std::uintptr_t owner,
         previously_scaled|=!close(states[i].applied,states[i].original);
     }
     std::uintptr_t fragment{};std::array<Controller,2> render{};
-    const bool ready=controllers(n.image,owner,wheels,desired,render,fragment);
+    const bool ready=controllers(n.image,owner,wheels,desired,render,fragment,count);
     if(!ready && (changed || nonneutral)){error="Waiting for native tire/rim render controllers";return false;}
-    if((changed || contact_pending) && (!n.contacts || !contact_owner(component,owner,wheels))) {
+    if((changed || contact_pending) && (!n.contacts || !contact_owner(component,owner,wheels,count))) {
         ++stats.invalid;error="Wheel contact/suspension ownership unavailable";return false;
     }
     const bool needs_refresh=changed || (ready && nonneutral && (render[0].refresh || render[1].refresh));
-    const bool pending_refit=std::any_of(states.begin(),states.end(),[](const auto& state){return state.collision_refit_pending;});
+    const bool pending_refit=std::any_of(states.begin(),states.begin()+count,[](const auto& state){return state.collision_refit_pending;});
     const bool check_collision=changed || nonneutral || contact_pending || previously_scaled || pending_refit;
     bool collision_changed{};
-    if(check_collision && !resize_wheel_collisions(n.collision,owner,wheels,desired,true,collision_changed,error))return false;
-    for(unsigned i=0;i<4;++i)if(!close(current[i],desired[i]) || !close(live_sources[i],sources[i])) {
+    if(check_collision && !resize_wheel_collisions(n.collision,owner,wheels,desired,true,collision_changed,error,false,count))return false;
+    for(unsigned i=0;i<count;++i)if(!close(current[i],desired[i]) || !close(live_sources[i],sources[i])) {
         states[i].contact_pending=true;
         if(!mutate(n,wheels[i],desired[i],sources[i])) {++stats.invalid;error="Native dimension setter failed";return false;}
         if(!read(wheels[i]+0x1290,states[i].applied) || !capture_source(wheels[i],states[i].applied_source) ||
@@ -286,12 +286,12 @@ bool apply_wheel_dimensions(const WheelDimensionNatives& n,std::uintptr_t owner,
         }
         ++stats.commands;
     }
-    const bool collision_ok=!check_collision || resize_wheel_collisions(n.collision,owner,wheels,desired,false,collision_changed,error,pending_refit);
-    if(collision_changed)for(auto& state:states)state.contact_pending=true;
-    for(auto& state:states)state.collision_refit_pending=!collision_ok && (collision_changed || pending_refit);
+    const bool collision_ok=!check_collision || resize_wheel_collisions(n.collision,owner,wheels,desired,false,collision_changed,error,pending_refit,count);
+    if(collision_changed)for(unsigned i=0;i<count;++i)states[i].contact_pending=true;
+    for(unsigned i=0;i<count;++i)states[i].collision_refit_pending=!collision_ok && (collision_changed || pending_refit);
     if(!collision_ok)return false;
-    for(unsigned i=0;i<4;++i){states[i].applied=desired[i];states[i].applied_source=sources[i];}
-    if(!defer_contacts && !refresh_wheel_contacts(n,owner,component,wheels,states,error))return false;
+    for(unsigned i=0;i<count;++i){states[i].applied=desired[i];states[i].applied_source=sources[i];}
+    if(!defer_contacts && !refresh_wheel_contacts(n,owner,component,wheels,states,error,count))return false;
     if(needs_refresh) {
         if(!refresh(n,render,fragment)){++stats.invalid;error="Native tire/rim mesh refresh failed";return false;}
         ++stats.scaled;stats.matched+=2;
@@ -299,14 +299,14 @@ bool apply_wheel_dimensions(const WheelDimensionNatives& n,std::uintptr_t owner,
     return true;
 }
 bool refresh_wheel_contacts(const WheelDimensionNatives& n,std::uintptr_t owner,std::uintptr_t component,
-    const std::array<std::uintptr_t,4>& wheels,std::span<WheelDimensionState,4> states,std::string& error) noexcept {
-    const bool pending=std::any_of(states.begin(),states.end(),[](const auto& state){return state.contact_pending;});
+    const std::array<std::uintptr_t,4>& wheels,std::span<WheelDimensionState,4> states,std::string& error,unsigned count) noexcept {
+    const bool pending=std::any_of(states.begin(),states.begin()+count,[](const auto& state){return state.contact_pending;});
     if(!pending)return true;
-    if(!n.contacts || !contact_owner(component,owner,wheels)) {
+    if(!n.contacts || !contact_owner(component,owner,wheels,count)) {
         ++stats.invalid;error="Wheel contact/suspension ownership unavailable";return false;
     }
     if(!refresh_contacts(n,component)){++stats.invalid;error="Native wheel contact refresh failed";return false;}
-    for(auto& state:states)state.contact_pending=false;
+    for(unsigned i=0;i<count;++i)states[i].contact_pending=false;
     ++stats.contact_refreshes;return true;
 }
 bool reconcile_wheel_dimensions(const WheelDimensionState& old,WheelDimensionState& now) noexcept {

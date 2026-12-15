@@ -111,21 +111,27 @@ bool observe_raw(std::uintptr_t base, const vise::NativeHandle* handle, RawObser
         const auto visual = c16(entity);
         std::uintptr_t owner{};
         if (!visual || !read(visual + 8, owner) || !owner) return false;
-        const auto data = plate_data(reinterpret_cast<void*>(owner));
-        if (!data) return false;
-        const auto decoded = plate_text(reinterpret_cast<void*>(data));
-        if (!decoded || !read_bytes(reinterpret_cast<std::uintptr_t>(decoded), out->plate, 8)) return false;
-        out->plate[8] = 0;
         const auto component = c32(entity);
         out->component=component;
-        if (!component || !read(component + 0x94, out->wheel_count) || out->wheel_count != 4) return true;
-        constexpr std::uint32_t hierarchy[] = {30,31,32,33};
-        for (unsigned i = 0; i != 4; ++i)
-            out->wheels[i] = wheel(reinterpret_cast<void*>(component), hierarchy[i]);
+        if (component && !read(component + 0x94, out->wheel_count)) out->wheel_count = 0;
+        const auto data = plate_data(reinterpret_cast<void*>(owner));
+        const auto decoded = data ? plate_text(reinterpret_cast<void*>(data)) : nullptr;
+        if (decoded) {
+            if (!read_bytes(reinterpret_cast<std::uintptr_t>(decoded), out->plate, 8)) return false;
+            out->plate[8] = 0;
+        } else if (out->wheel_count == 2) {
+            // A motorbike carries no plate: it is kept per model, under the plate BIKE.
+            std::memcpy(out->plate, "BIKE", 5);
+        } else return false;
+        if (!component || !supported_wheel_count(out->wheel_count)) return true;
+        constexpr std::uint32_t car[] = {30,31,32,33}, bike[] = {30,32};
+        for (unsigned i = 0; i != out->wheel_count; ++i)
+            out->wheels[i] = wheel(reinterpret_cast<void*>(component), out->wheel_count == 4 ? car[i] : bike[i]);
         return true;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 } // namespace
+
 
 bool observe_vehicle(vise::NativeHandle handle, VehicleObservation& out, bool capture_wheels) noexcept {
     try {
@@ -140,7 +146,8 @@ bool observe_vehicle(vise::NativeHandle handle, VehicleObservation& out, bool ca
         // before any lifetime comparison, including retained cars on foot.
         out.plate = normalize_identity({raw.model,raw.plate}).plate;
         out.wheel_count = raw.wheel_count;
-        constexpr std::uint32_t ids[] = {30,31,32,33};
+        constexpr std::uint32_t car[] = {30,31,32,33}, bike[] = {30,32,0,0};
+        const auto* ids = raw.wheel_count==2 ? bike : car;
         for (unsigned i=0; i!=4; ++i) {
             auto& w = out.wheels[i]; w.hierarchy=ids[i]; w.address=raw.wheels[i];
             w.readable=capture_wheels && w.address && read_bytes(w.address, w.bytes.data(), w.bytes.size());
@@ -194,6 +201,12 @@ bool valid_basis(const WheelBasis& basis) noexcept {
 }
 bool read_binding(const VehicleObservation& vehicle, unsigned index, WheelBinding& out) noexcept {
     out={}; out.wheel=vehicle.wheels[index].address;
+    if (vehicle.wheel_count==2) {
+        // Motorbike: tire size only; no suspension, track or camber binding.
+        std::uintptr_t bike_owner{};
+        return out.wheel && read(out.wheel+0x1160,bike_owner) && bike_owner==vehicle.address &&
+            capture_wheel_dimensions(out.wheel,out.dimensions);
+    }
     std::uintptr_t owner{},runtime_owner{},override_ptr{};
     std::uint32_t count{},capacity{},slot{},flags{};
     unsigned char override_flag{};
@@ -228,13 +241,13 @@ bool validate_binding(GeometryBinding& binding,std::string& error) {
     std::uint32_t mode{};
     if (!binding.bound || !observe_vehicle(binding.vehicle.handle,live) ||
         live.address!=binding.vehicle.address || live.component!=binding.vehicle.component ||
-        live.model!=binding.vehicle.model || live.plate!=binding.vehicle.plate || live.wheel_count!=4) {
+        live.model!=binding.vehicle.model || live.plate!=binding.vehicle.plate || live.wheel_count!=binding.vehicle.wheel_count) {
         error="Vehicle lifetime changed; geometry operation refused"; return false;
     }
     if (!read(live.component+0x10,mode) || (mode&1)!=0) {
         error="Native lowered-suspension mode active; VI-Stance yields"; return false;
     }
-    for(unsigned i=0;i<4;++i) {
+    for(unsigned i=0;i<binding.vehicle.wheel_count;++i) {
         WheelBinding now;
         if (!read_binding(live,i,now) || now.wheel!=binding.wheels[i].wheel ||
             now.runtime!=binding.wheels[i].runtime || now.info!=binding.wheels[i].info ||
@@ -252,13 +265,13 @@ bool validate_binding(GeometryBinding& binding,std::string& error) {
 bool bind_geometry(const VehicleObservation& observation,GeometryBinding& out,std::string& error) noexcept {
     try {
         out={};
-        if (!image() || !observation.component || observation.wheel_count!=4) {
-            error="No supported four-wheel vehicle";return false;
+        if (!image() || !observation.component || !supported_wheel_count(observation.wheel_count)) {
+            error="No supported four-wheel car or motorbike";return false;
         }
         out.vehicle=observation;
-        for(unsigned i=0;i<4;++i) {
+        for(unsigned i=0;i<observation.wheel_count;++i) {
             if (!read_binding(observation,i,out.wheels[i])) {error="Wheel binding could not be verified";out={};return false;}
-            for(unsigned j=0;j<i;++j) if(out.wheels[i].runtime==out.wheels[j].runtime) {
+            if (observation.wheel_count==4) for(unsigned j=0;j<i;++j) if(out.wheels[i].runtime==out.wheels[j].runtime) {
                 error="Suspension runtime is shared between wheels";out={};return false;
             }
         }
@@ -274,6 +287,20 @@ static bool apply_geometry_frame(GeometryBinding& binding,Profile adjustment,con
         for(unsigned j=0;j<6;++j)if(!std::isfinite(frame[j]) || std::abs(frame[j])>(j%3==1?150:200)){error="Invalid continuous stance target";return false;}
         const auto base=image();
         if (!base || !validate_binding(binding,error)) return false;
+        if(binding.vehicle.wheel_count==2) {
+            // Motorbike: only tire diameter and width, front wheel (30) and rear wheel (32).
+            if(continuous) return true;
+            std::array<std::uintptr_t,4> bike_wheels{};std::array<WheelDimensionState,4> bike_states{};
+            std::array<int,4> bike_diameters{100,100,100,100},bike_widths{100,100,100,100};
+            for(unsigned i=0;i<2;++i) {
+                bike_wheels[i]=binding.wheels[i].wheel;bike_states[i]=binding.wheels[i].dimensions;
+                bike_diameters[i]=adjustment.diameter_for_wheel(i==0?0:2);bike_widths[i]=adjustment.width_for_wheel(i==0?0:2);
+            }
+            const bool bike_ok=apply_wheel_dimensions(wheel_dimension_natives(base),binding.vehicle.address,binding.vehicle.component,
+                bike_wheels,bike_states,bike_diameters,bike_widths,error,false,2);
+            for(unsigned i=0;i<2;++i)binding.wheels[i].dimensions=bike_states[i];
+            return bike_ok;
+        }
         std::array<float,4> target_x{},target_height{},target_shift{},current_height{};
         std::array<WheelBasis,4> target_basis{},current_basis{};
         for(unsigned i=0;i<4;++i) {
@@ -357,6 +384,7 @@ bool apply_airfit_geometry(GeometryBinding& b,Profile p,const Stance& s,std::str
 bool apply_controlled_airfit_geometry(GeometryBinding& b,Profile p,const Stance& s,const std::array<int,2>& reference,bool maintain,std::string& error) noexcept {return apply_geometry_frame(b,p,&s,&reference,!maintain,error);}
 bool capture_airfit_reference(const GeometryBinding& binding,std::array<int,2>& out,std::string& error) noexcept {
     if(!binding.bound){error="No suspension binding";return false;}
+    if(binding.vehicle.wheel_count==2){error="Airfit needs a four-wheel car";return false;}
     std::array<float,4> secondary{};
     for(unsigned i=0;i<4;++i){std::uintptr_t owner{};
         if(!read(binding.wheels[i].runtime,owner) || owner!=binding.vehicle.address || !read(binding.wheels[i].runtime+0x4c,secondary[i]) || !std::isfinite(secondary[i]) || std::abs(secondary[i])>1){error="Native height reference unavailable";return false;}}
@@ -395,7 +423,7 @@ bool recover_geometry(GeometryBinding& binding,const VehicleObservation& now,std
         }
         GeometryBinding replacement;
         if(!bind_geometry(now,replacement,error)) return false;
-        for(unsigned i=0;i<4;++i) {
+        for(unsigned i=0;i<replacement.vehicle.wheel_count;++i) {
             if(!reconcile_wheel(binding.wheels[i],replacement.wheels[i])) {
                 error="Unknown live suspension/orientation override; recovery deferred";return false;
             }

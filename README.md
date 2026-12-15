@@ -142,8 +142,10 @@ only after validation, without stacking recognized offsets. Read/binding failure
 are retried, including on foot. A saved car exposed by the last-player-vehicle
 native can be rediscovered without re-entry; there is no world-wide vehicle scan.
 
-- Four-wheel cars with recognized bindings only; scooters/two-wheel vehicles are unsupported.
-- A different model or plate remains a different profile. No model-wide fallback.
+- Four-wheel cars with recognized bindings. Motorbikes (two wheels): wheel diameter and tire width
+  only, front and rear; height, track, camber and Airfit do not apply to them.
+- A different model or plate remains a different profile. No model-wide fallback for cars; motorbikes
+  have no plate data and share one profile per model (stored under the plate `BIKE`).
 - Native lowered suspension and unrecognized live overrides retain priority.
 - Extreme offsets can clip. Camber is not a validated physical alignment model.
 - Despawned cars are not kept alive; an unexposed recreated car still needs discovery.
