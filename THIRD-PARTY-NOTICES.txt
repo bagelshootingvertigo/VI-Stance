@@ -23,3 +23,17 @@ a modified MIT VISE menu companion; that architecture is discontinued in v0.6.
 
 No game executable, original game assets, shader caches or runtime memory dumps
 are needed in a source distribution of this mod. Do not distribute work/.
+
+Optional Stance phone addon
+--------------------------
+The optional phone app, nearby on-foot selection and motorbike wheel support
+were contributed by bagelshootingvertigo (PR #2, #4 and #5), under this project's
+MIT license. Original author commits remain in the repository history.
+
+The separate phone-addon ZIP includes car/rim picture atlases and matching
+lookup tables from bagelshootingvertigo/vise-stance v0.4.2 (assets archive SHA256
+76bf466ac9eeb7cad2a799d0bb6a4597ab8c0b076d39f75780bdc19733b8ac85).
+These pictures were rendered from the game's models and are not covered by the
+code's MIT license. They are not included in the standard plugin/F6 ZIP or in
+this repository's source. See phone-app/README.md and the upstream release:
+https://github.com/bagelshootingvertigo/vise-stance/releases/tag/v0.4.2

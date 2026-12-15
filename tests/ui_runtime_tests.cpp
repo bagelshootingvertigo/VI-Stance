@@ -33,7 +33,7 @@ vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx){
     else if(hash==vise::natives::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING)ctx->returns[0]=engine_running;
     return VISE_OK;
 }
-int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.1-alpha.1","Wrong window title");++windows;return 1;}
+int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.2-alpha.1","Wrong window title");++windows;return 1;}
 void VISE_CALL end(void*){}
 void VISE_CALL text(void*,const char* value){labels.emplace_back(value);}
 int VISE_CALL button(void*,const char* label){++buttons;if(press==label){press.clear();return 1;}return 0;}
@@ -173,7 +173,7 @@ int wmain(int argc,wchar_t** argv){
         };
         g.pending.front_height_mm=25;apply_pending();publish_ui();drawn.clear();
         pointer_frame(3,0,0,0,0,0,0);
-        check(drawn.contains("Save profile") && drawn.contains("VI-Stance 0.8.1-alpha.1"),"Independent HUD did not render buttons/title");
+        check(drawn.contains("Save profile") && drawn.contains("VI-Stance 0.8.2-alpha.1"),"Independent HUD did not render buttons/title");
         const auto [sx,sy]=drawn.at("Save profile");
         pointer_frame(11,sx+2,sy+2,1,0,sx+2,sy+2);
         pointer_frame(3,sx+2,sy+2,1,1,sx+2,sy+2);

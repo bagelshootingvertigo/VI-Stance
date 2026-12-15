@@ -1,5 +1,22 @@
 # VI-Stance
 
+## v0.8.2-alpha.1 — Optional phone app, nearby tuning and motorbike wheels
+
+- Keep the car just left selected on foot while it is your last vehicle and within **30 m**.
+- Add **Stance**, an optional in-game phone app. The **F6 panel remains available** whether or not the app is installed.
+- Add independent front/rear **wheel diameter and tire width** for motorbikes. Height, camber, track and Airfit remain four-wheel-car features.
+- Motorbikes without plate data use `BIKE` per model; cars retain their real model+plate identity.
+- Preserve existing profiles, presets and binds. GTA VI save synchronization and sound effects are not included.
+
+Download the standard `windows-x64.zip` for VI-Stance and F6. Add the separate
+`phone-addon.zip` only if you want the phone app (official VISE **0.5.0+**, Luau
+and its UI kit required). Close F6 before navigating the phone app.
+
+Thanks to [bagelshootingvertigo](https://github.com/bagelshootingvertigo) for
+[#2](https://github.com/embrayage/VI-Stance/pull/2),
+[#4](https://github.com/embrayage/VI-Stance/pull/4) and
+[#5](https://github.com/embrayage/VI-Stance/pull/5).
+
 ## v0.8.1-alpha.1 — Parked / engine-off preset
 
 Airfit automatic mode gains **Parked: Off / Preset 1 / 2 / 3**. A configured
@@ -81,7 +98,7 @@ The current bootstrap uses the standard `plugins/` and `scripts/` runner layout.
 2. If you installed v0.5's modified menu, **restore the official VISE Menu**
    from VISE's own release or your original backup. Keep its personal settings.
 3. Install VISE's official Luau plugin and enable the settings above.
-4. Extract `VI-Stance-v0.8.1-alpha.1-windows-x64.zip` into the runner executable
+4. Extract `VI-Stance-v0.8.2-alpha.1-windows-x64.zip` into the runner executable
    directory, normally `Larp/bin/`.
 5. Launch normally and press **F6** to open VI-Stance.
 
@@ -134,6 +151,17 @@ Select **Save profile** to keep all ten values across sessions. A row RESET or
 removes that car's saved settings, zeroes height/track/camber and restores dimensions to 100%.
 
 ## Phone app (optional)
+
+Install the standard ZIP first, then extract **VI-Stance-v0.8.2-alpha.1-phone-addon.zip**
+from this project's release into the same runner folder. It adds `scripts/lib/vise_stance_*`
+without replacing the F6 template. Requires the official VISE UI kit (`ui_kit_draw.luau`,
+`ui_kit_font.luau`, `ui_kit_atlas.png`) in `scripts/lib/`.
+
+Phone controls: **arrows**, **Enter**, **Backspace/Escape**, or a gamepad.
+The phone app does not support mouse clicks. Use one tuning interface at a time.
+To disable the app, close the game and rename only `scripts/lib/vise_stance_app.luau`
+to `vise_stance_app.luau.disabled`; F6 keeps working. Restore its name to re-enable it.
+
 
 [`phone-app/`](phone-app/README.md) holds Stance, an app on the in-game phone (VISE 0.5.0) in addition to the
 F6 panel: an air-suspension controller with the car drawn live, presets, Airfit, sequence and profiles.

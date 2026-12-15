@@ -1,18 +1,22 @@
 # Changelog
 
-## Unreleased — On-foot selection
+## v0.8.2-alpha.1 — On-foot tuning, optional phone app and motorbike wheels
+
+Contributions by [bagelshootingvertigo](https://github.com/bagelshootingvertigo): [#2](https://github.com/embrayage/VI-Stance/pull/2), [#4](https://github.com/embrayage/VI-Stance/pull/4), [#5](https://github.com/embrayage/VI-Stance/pull/5).
+
+### On-foot selection
 
 - Keep the car just left selected while it is the player's last vehicle and within 30 m, so a UI
   such as a phone app can keep adjusting it on foot. Walking away or entering another vehicle ends
   the selection as before; queued actions still carry the selection generation.
 
-## Unreleased — Phone app
+### Optional phone app
 
 - Add `phone-app/`: Stance, an optional app on the in-game phone (VISE 0.5.0) in addition to the F6 panel.
 - `ui/vi_stance.luau` starts it when its files are installed and gives it the panel's command queue, so F6 and
   the phone app work side by side. Without the app the panel is unchanged; the plugin is unchanged.
 
-## Unreleased — Motorbike wheel size
+### Motorbike wheel size
 
 - Accept two-wheel vehicles (wheel count 2, front wheel 30 and rear wheel 32) for wheel diameter and
   tire width only, front and rear separately, through the same native Mod Shop dimension, collision,
@@ -24,6 +28,13 @@
 - The dimension backend takes the wheel count (2 or 4) instead of assuming four; four-wheel behaviour
   is unchanged. The CPU suite adds a two-wheel scenario (resize, ownership, collision, RESET).
 - Tested in game on the Sanchez: diameter and width change front and rear, collision and contacts follow.
+
+### Distribution
+
+- Keep the standard plugin/F6 package separate from the optional phone addon.
+- The phone addon includes matching car/rim atlases and tables from the author's v0.4.2 assets release, plus its source app; no third-party compiled plugin is included.
+- Preserve the original PR behavior; the separate local F6/phone priority and error-isolation experiment is not included.
+- Original author commits remain in history. Official VISE and runner binaries stay unchanged.
 
 ## v0.8.1-alpha.1 — Parked / engine-off preset
 

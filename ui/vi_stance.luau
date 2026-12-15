@@ -443,7 +443,7 @@ vise.ui.on_hud(function()
     panel.push_color("border", 0.14, 0.64, 0.83, 0.9)
     panel.push_color("button", 0.08, 0.19, 0.27, 1)
     panel.push_color("button_hover", 0.12, 0.42, 0.58, 1)
-    panel.window("VI-Stance 0.8.1-alpha.1", function()
+    panel.window("VI-Stance 0.8.2-alpha.1", function()
         if not state.online then panel.text("VI-Stance is not ready.")
         elseif not state.selected then panel.text("Enter a supported four-wheel car.")
         else
