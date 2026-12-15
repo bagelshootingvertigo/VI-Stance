@@ -174,5 +174,27 @@ int main(){try{
     check(wheel_dimension_target(state[0],120,150,d,s),"Diameter cap accidentally restricted wheel width");
     auto invalid=state[0];invalid.original[0]=std::numeric_limits<float>::quiet_NaN();check(!wheel_dimension_target(invalid,100,100,d,s),"NaN accepted");
     auto carried=state[0];carried.original=baseline[0].original;check(reconcile_wheel_dimensions(baseline[0],carried),"Lifetime recovery failed");
-    std::cout<<"PASS native dimension ABI routing, independent axles, mesh reset recovery, ownership refusal, 1000-tick idempotence and RESET (CPU simulation, not game validation)\n";
+    // Motorbike: the same world with two wheels (front = wheel 2, rear = wheel 0, as collision parts 0 and 1).
+    check(apply_wheel_dimensions(natives,owner_p,component_p,wheels,state,neutral,neutral,error),error.c_str());
+    put(component_p+0x94,std::uint32_t{2});put(component_p+0x64,std::uint32_t{2});
+    put(ptr(wheel_list),wheels[2]);put(ptr(wheel_list)+8,wheels[0]);put(ptr(runtime_list),ptr(runtimes[2]));put(ptr(runtime_list)+8,ptr(runtimes[0]));
+    put(ptr(physics_instance)+0x9a,std::uint16_t{2});
+    for(unsigned j=0;j<2;++j){put(ptr(controller[j])+0x124,std::uint32_t{2});put(ptr(table[j])+4,std::uint32_t{2});
+        put(ptr(entry[j][0]),std::uint32_t{102});put(ptr(entry[j][1]),std::uint32_t{100});}
+    const std::array<std::uintptr_t,4> bike{wheels[2],wheels[0],0,0};
+    std::array<WheelDimensionState,4> bike_state{};
+    check(capture_wheel_dimensions(bike[0],bike_state[0]) && capture_wheel_dimensions(bike[1],bike_state[1]),"Motorbike capture failed");
+    const auto untouched=get<std::array<float,4>>(wheels[1]+0x1290);
+    const std::array<int,4> bike_diameter{110,100,100,100},bike_width{130,90,100,100};
+    check(!apply_wheel_dimensions(natives,owner_p,component_p,bike,bike_state,bike_diameter,bike_width,error),"Two wheels accepted as a four-wheel car");
+    check(apply_wheel_dimensions(natives,owner_p,component_p,bike,bike_state,bike_diameter,bike_width,error,false,2),error.c_str());
+    const auto front=get<std::array<float,4>>(bike[0]+0x1290),rear=get<std::array<float,4>>(bike[1]+0x1290);
+    close_float(front[0],bike_state[0].original[0]*1.1f);close_float(front[2],bike_state[0].original[2]*1.3f);
+    close_float(rear[0],bike_state[1].original[0]);close_float(rear[2],bike_state[1].original[2]*0.9f);
+    check(get<std::array<float,4>>(wheels[1]+0x1290)==untouched,"Motorbike change reached a wheel outside the bike");
+    close_float(get<float>(ptr(private_shapes[2])+0x2c),front[2]*0.5f);close_float(get<float>(ptr(private_shapes[0])+0x2c),rear[2]*0.5f);
+    check(apply_wheel_dimensions(natives,owner_p,component_p,bike,bike_state,neutral,neutral,error,false,2),error.c_str());
+    check(get<std::array<float,4>>(bike[0]+0x1290)==bike_state[0].original && get<std::array<float,4>>(bike[1]+0x1290)==bike_state[1].original,"Motorbike RESET lost the original size");
+    check(shared_shapes==shared_original,"Motorbike change touched the shared model");
+    std::cout<<"PASS native dimension ABI routing, independent axles, mesh reset recovery, ownership refusal, 1000-tick idempotence, RESET and two-wheel motorbikes (CPU simulation, not game validation)\n";
 }catch(const std::exception& e){std::cerr<<e.what();return 1;}}

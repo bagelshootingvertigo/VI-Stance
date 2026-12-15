@@ -26,6 +26,8 @@ struct VehicleObservation {
     std::uint32_t wheel_count{};
     std::array<WheelObservation, 4> wheels{};
 };
+// Four-wheel cars (wheels 30,31,32,33) and motorbikes (front 30, rear 32; tire size only).
+constexpr bool supported_wheel_count(std::uint32_t count) noexcept { return count==4 || count==2; }
 bool observe_vehicle(vise::NativeHandle handle, VehicleObservation& out, bool capture_wheels = false) noexcept;
 bool geometry_bindings_verified() noexcept;
 bool initialize_geometry_backend(std::string& error) noexcept;

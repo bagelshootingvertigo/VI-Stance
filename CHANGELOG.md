@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — Motorbike wheel size
+
+- Accept two-wheel vehicles (wheel count 2, front wheel 30 and rear wheel 32) for wheel diameter and
+  tire width only, front and rear separately, through the same native Mod Shop dimension, collision,
+  contact and tire/rim render-controller path as cars. Height, track, camber and Airfit stay four-wheel
+  only: their values are kept but not applied to a motorbike, and Airfit reports "Airfit needs a
+  four-wheel car".
+- Motorbikes carry no plate data: they are stored per model under the plate `BIKE`. Cars still need
+  their real plate; there is no model-wide fallback for them.
+- The dimension backend takes the wheel count (2 or 4) instead of assuming four; four-wheel behaviour
+  is unchanged. The CPU suite adds a two-wheel scenario (resize, ownership, collision, RESET).
+- Tested in game on the Sanchez: diameter and width change front and rear, collision and contacts follow.
+
 ## v0.8.1-alpha.1 — Parked / engine-off preset
 
 - Add a per-vehicle Parked preset selector (Off or slot 1/2/3) to Airfit automatic mode.

@@ -182,7 +182,7 @@ void poll_ui() {
     }
 }
 void status() {
-    if (!g.identity) { log(VISE_LOG_WARN,"VI-Stance: no four-wheel vehicle with readable model + plate"); return; }
+    if (!g.identity) { log(VISE_LOG_WARN,"VI-Stance: no four-wheel car or motorbike with readable model + plate"); return; }
     std::ostringstream s;
     s<<"VI-Stance model="<<std::hex<<g.identity->model<<" plate="<<g.identity->plate<<std::dec
      <<" front_height_mm="<<g.pending.front_height_mm<<" rear_height_mm="<<g.pending.rear_height_mm
@@ -302,7 +302,7 @@ bool refresh_vehicle() {
     if(!vise::game::handles_equal(ped,g.player)) {invalidate_selection();g.player=ped;g.selection.advance();}
     const auto vehicle=ped.valid()?inv.call<vise::NativeHandle>(vise::natives::PED::GET_VEHICLE_PED_IS_USING,ped,false):vise::NativeHandle{};
     VehicleObservation now;
-    if (!vehicle.valid() || !observe_vehicle(vehicle,now) || now.wheel_count!=4) {
+    if (!vehicle.valid() || !observe_vehicle(vehicle,now) || !supported_wheel_count(now.wheel_count)) {
         invalidate_selection(); return false;
     }
     const auto identity=normalize_identity({now.model,now.plate});
@@ -345,7 +345,7 @@ void discover_last_vehicle() {
     const vise::game::NativeInvoker inv(g.host);
     const auto last=inv.try_call<vise::NativeHandle>(vise::natives::PLAYER::GET_PLAYERS_LAST_VEHICLE);
     VehicleObservation now;
-    if(!last || !last->valid() || !observe_vehicle(*last,now) || now.wheel_count!=4 ||
+    if(!last || !last->valid() || !observe_vehicle(*last,now) || !supported_wheel_count(now.wheel_count) ||
        (g.identity && same_instance(now,g.observation))) return;
     for(const auto& entry:g.retained) if(same_instance(now,entry.observation)) return;
     // No model-wide fallback and no unsolicited tuning of unsaved NPC cars.
