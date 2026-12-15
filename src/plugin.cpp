@@ -300,7 +300,17 @@ bool refresh_vehicle() {
     auto ped=inv.call<vise::NativeHandle>(vise::natives::PLAYER::PLAYER_PED_ID);
     if(!ped.valid()) ped=vise::game::Player::local(inv).ped_handle();
     if(!vise::game::handles_equal(ped,g.player)) {invalidate_selection();g.player=ped;g.selection.advance();}
-    const auto vehicle=ped.valid()?inv.call<vise::NativeHandle>(vise::natives::PED::GET_VEHICLE_PED_IS_USING,ped,false):vise::NativeHandle{};
+    auto vehicle=ped.valid()?inv.call<vise::NativeHandle>(vise::natives::PED::GET_VEHICLE_PED_IS_USING,ped,false):vise::NativeHandle{};
+    if(!vehicle.valid() && ped.valid() && g.identity) {
+        // On foot: the car just left stays selected while it is the player's last vehicle and near.
+        const auto last=inv.try_call<vise::NativeHandle>(vise::natives::PLAYER::GET_PLAYERS_LAST_VEHICLE);
+        if(last && last->valid() && vise::game::handles_equal(*last,g.observation.handle)) {
+            const auto at=inv.try_call<vise::Vec3>(vise::natives::ENTITY::GET_ENTITY_COORDS,ped,true);
+            const auto car=inv.try_call<vise::Vec3>(vise::natives::ENTITY::GET_ENTITY_COORDS,*last,true);
+            const float distance=at && car ? std::hypot(at->x-car->x,at->y-car->y,at->z-car->z) : -1.0f;
+            if(keeps_selection_on_foot(true,true,distance)) vehicle=*last;
+        }
+    }
     VehicleObservation now;
     if (!vehicle.valid() || !observe_vehicle(vehicle,now) || now.wheel_count!=4) {
         invalidate_selection(); return false;

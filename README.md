@@ -135,7 +135,8 @@ removes that car's saved settings, zeroes height/track/camber and restores dimen
 
 ## Persistence and limits
 
-Exiting a car keeps its live settings, including unsaved edits. Re-entry reuses
+Exiting a car keeps its live settings, including unsaved edits. Within 30 m on foot the car you left
+stays selected, so its settings can still be changed. Re-entry reuses
 recognized original baselines. Rebuilt wheel/suspension references are recovered
 only after validation, without stacking recognized offsets. Read/binding failures
 are retried, including on foot. A saved car exposed by the last-player-vehicle

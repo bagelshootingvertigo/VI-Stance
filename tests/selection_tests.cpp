@@ -102,6 +102,13 @@ int main() {
         check(execute_selected(selection,good_save,[&](Action) { store.save(identity,pending); },record_error)==
               CommandDisposition::Completed,"A later explicit Save must still work");
         check(store.load(identity)==prepared,"Prepared edits were not saved after recovering from an I/O failure");
+        // On foot the car just left stays selected while it is the last vehicle and near.
+        check(keeps_selection_on_foot(true,true,0.0f),"The car just left must stay selected beside it");
+        check(keeps_selection_on_foot(true,true,kOnFootSelectionRangeMeters),"The range must include its edge");
+        check(!keeps_selection_on_foot(true,true,kOnFootSelectionRangeMeters+0.5f),"Walking away must end the selection");
+        check(!keeps_selection_on_foot(true,false,1.0f),"Another last vehicle must not keep the selection");
+        check(!keeps_selection_on_foot(false,true,1.0f),"No selection must not be created on foot");
+        check(!keeps_selection_on_foot(true,true,-1.0f),"An unknown distance must end the selection");
         std::cout<<"PASS: stale cross-car Save/Erase/Adjust rejected; failed Save/Load retain selection and edits; no game/GPU\n";
         return 0;
     } catch (const std::exception& error) {
