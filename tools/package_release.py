@@ -41,6 +41,8 @@ files['plugins/vi-stance/PHONE-APP-README.md'] = root/'phone-app/README.md'
 phone = root/'phone-app/scripts/lib'
 for name in ('vise_stance_app.luau', 'vise_stance_icon.png', 'vise_stance_scan.png'):
     files['scripts/lib/'+name] = phone/name
+# The phone app's switches in the game's Settings run as their own script with their own store.
+files['scripts/vise_stance_settings.luau'] = root/'phone-app/scripts/vise_stance_settings.luau'
 assets = {'vise_stance_cars.luau', 'vise_stance_rims.luau', 'vise_stance_rimpics.luau'}
 assets.update(f'vise_stance_cars_{i}.png' for i in range(1, 7))
 assets.update(f'vise_stance_rims_{i}.png' for i in range(1, 4))

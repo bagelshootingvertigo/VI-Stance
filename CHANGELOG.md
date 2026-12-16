@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased — Phone parts under Mod settings
+
+- Choose which parts the Stance phone app offers in the game's Settings, tab **Mod settings**, section **Stance phone
+  app** (the tab comes from vise-apps 0.2.0, optional): a switch per part (Height, Camber, Track, Wheel size, Wheel width, Automatic, Sequence, Profile).
+  **Camber and Wheel width are off at first** (set them with F6, or switch them on). F6 keeps every part.
+- New `phone-app/scripts/vise_stance_settings.luau` (in the ZIP as `scripts/vise_stance_settings.luau`) owns the
+  switches and keeps the choice in its own store; it offers them to the Mod settings tab and tells the app on
+  VISE's event bus. No VISE Settings rows: they did not show in game. The panel
+  script's store stays commands-only, as the plugin requires. The switches follow the game's language.
+- Phone app 0.5.0 also brings the phone app changes of vise-stance 0.4.2: on a motorbike the badge offers
+  only wheel size, wheel width and profile and no ride height is shown; car pictures of 17 motorbikes and
+  3 quads (`tools/carpics/export.sh` exports them); the game's menu buttons are read beside VISE's pad at
+  all times and `vise.log` names the controller VISE reads.
+- Tests: 143 checks in `phone-app/tests/stance_test.luau`, including the Mod settings switches with the real
+  settings script on a fake event bus, broken or foreign switches, a reload, a language change and a missing
+  settings script.
+
 ## v0.8.3-alpha.1 — Saved cars at first appearance, Airfit and phone bundle
 
 - Ship one Windows ZIP containing VI-Stance, F6, the optional phone interface

@@ -15,7 +15,7 @@ working; the VI-Stance plugin itself is not changed.
   STANCE badge between them, the pad's name on the left and its value on the right. The badge (A, or
   left/right on it) switches the part: Air (ride height), Camber, Track, Wheel size, Wheel width (front pad
   and rear pad, arrow keys: A presses, held it keeps going; left/right step too), Automatic, Sequence and
-  Profile (word keys).
+  Profile (word keys). Which of them the badge offers is switched in the game's Settings, tab **Mod settings** (see below).
 - **Automatic:** VI-Stance's Airfit automatic mode: On/Off and the presets for driving, stopped and parked
   (engine off).
 - **Sequence:** the order in which the axles move and the duration.
@@ -24,6 +24,15 @@ working; the VI-Stance plugin itself is not changed.
 Controls are the D-pad / arrow keys, A / Enter and B / Backspace or Escape. With a DualSense that VISE
 does not see, the game's own menu buttons work too. Keyboard binds for presets are left out on purpose.
 Words follow the game's language (de, en, fr, es, it, pt, pl).
+
+**Mod settings (0.5.0):** the game's Settings get a tab **Mod settings** with a section **Stance phone app** and a switch per part, the game's own switches. That tab comes from [vise-apps](https://github.com/bagelshootingvertigo/vise-apps) 0.2.0 (optional; without it the parts chosen last stay). A part
+switched off is not offered on the phone; F6 keeps every part. **Camber and Wheel width are off at first**
+(players set them with F6); switch them on to adjust them on the phone too. With every part off, the app
+still shows the car and its profile part. The switches are offered by `scripts/vise_stance_settings.luau`, a
+script of its own, on VISE's event bus (`vise-mod-settings:offer` / `set`): it keeps the choice in its own store (`scripts/.data/vise_stance_settings.json`) and tells
+the app on VISE's event bus (`vise_stance.parts`; the app asks with `vise_stance.parts?`). The panel
+script's store is not used for it, as the plugin accepts only its commands there. Without that script the app
+keeps camber and wheel width off and says so once in `vise.log`. The switches follow the game's language.
 
 Stance puts its own icon on the phone (`scripts/lib/vise_stance_icon.png`). The phone has room for one
 mod icon; with the phone folder (vise-apps) installed, the icon goes into the folder with any other mod app.
@@ -57,7 +66,7 @@ To disable it, rename `scripts/lib/vise_stance_app.luau` to
 
 1. VI-Stance as its README says (a version whose `ui/vi_stance.luau` starts the phone app): `plugins/vi-stance.asi` and `plugins/vi-stance/` into the
    runner folder (`Larp/bin`). Leave out VI-Stance's `scripts/` file; the plugin writes it itself.
-2. Copy this folder's `scripts/lib/` files into the runner's `scripts/lib/` (or take them from a
+2. Copy this folder's `scripts/vise_stance_settings.luau` into the runner's `scripts/` and its `scripts/lib/` files into the runner's `scripts/lib/` (or take them from a
    [release zip](https://github.com/bagelshootingvertigo/vise-stance/releases), which has the car and rim
    pictures too). VISE's `ui_kit_draw.luau`, `ui_kit_font.luau` and `ui_kit_atlas.png` must be in `scripts/lib/`
    as well (VISE's runner bundle has them).

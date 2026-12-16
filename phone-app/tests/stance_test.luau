@@ -555,11 +555,15 @@ local function world_reset()
         lang = joaat("de"), plugin_gone = false, memory_reads = 0, spr = {} :: { string },
         f6_just = {} :: { [string]: boolean }, hud = {} :: { any },
         in_car = true, rays = 0, bus = {} :: { [string]: { any } }, bus_sent = {} :: { any },
+        -- 0.5.0: the settings script is not loaded in most scenarios; the app is answered with every part on
+        parts_answer = { air = true, camber = true, track = true, size = true, rim = true, auto = true, flow = true, profile = true },
+        live_bus = false,
     }
 end
 world_reset()
 
-local function make_vise(): any
+local function make_vise(store_name: string?): any
+    local store_key = store_name or "vi_stance"
     local v: any = { ticks = {}, unloads = {} }
     v.log = function(msg)
         table.insert(W.logs, msg)
@@ -598,7 +602,19 @@ local function make_vise(): any
         end,
         emit = function(name, payload)
             table.insert(W.bus_sent, { name = name, payload = deep_copy(payload) })
-            return 0
+            local n = 0
+            if name == "vise_stance.parts?" and W.parts_answer then
+                for _, f in W.bus["vise_stance.parts"] or {} do
+                    f(deep_copy(W.parts_answer))
+                    n += 1
+                end
+            elseif W.live_bus then
+                for _, f in W.bus[name] or {} do
+                    f(deep_copy(payload))
+                    n += 1
+                end
+            end
+            return n
         end,
     }
     v.memory = {
@@ -616,12 +632,12 @@ local function make_vise(): any
     -- the script's own store, scripts/.data/vi_stance.json (all keys of this script live in it)
     v.storage = {
         get = function(k)
-            local store = W.disk.vi_stance
+            local store = W.disk[store_key]
             return if store then deep_copy(store[k]) else nil
         end,
         set = function(k, val)
-            W.disk.vi_stance = W.disk.vi_stance or {}
-            W.disk.vi_stance[k] = deep_copy(val)
+            W.disk[store_key] = W.disk[store_key] or {}
+            W.disk[store_key][k] = deep_copy(val)
             return true
         end,
     }
@@ -727,9 +743,10 @@ local RIMPICS_FIXTURE = { cell = 128, size = 2048, atlases = 1, rims = { rim_str
 -- the app, then VISE's UI kit: tests\lib (a copy of VISE's scripts\lib) or Trailer Hoes' copy beside this folder
 local LIB_DIRS = { "scripts\\lib\\", "tests\\lib\\", "..\\vise-trailer\\tests\\lib\\" }
 local vm: any
+local svm: any = nil -- 0.5.0: scripts/vise_stance_settings.luau, when a scenario loads it
 
-local function load_vm()
-    local v = make_vise()
+local function load_vm(script: string?, store_name: string?)
+    local v = make_vise(store_name)
     -- as in VISE: no utf8 library
     local env = setmetatable({ vise = v }, { __index = function(_, k)
         if k == "utf8" then
@@ -759,8 +776,16 @@ local function load_vm()
         end
         return modules[name]
     end
-    __load_script("..\\ui\\vi_stance.luau", env)()
-    vm = v
+    __load_script(script or "..\\ui\\vi_stance.luau", env)()
+    if script then
+        svm = v
+    else
+        vm = v
+    end
+end
+
+local function load_settings_vm()
+    load_vm("scripts\\vise_stance_settings.luau", "vise_stance_settings")
 end
 
 local function tick(n: number?, dt: number?)
@@ -773,6 +798,11 @@ local function tick(n: number?, dt: number?)
         W.frame_no += 1
         for _, f in vm.ticks do
             f(dt or 0.05)
+        end
+        if svm then
+            for _, f in svm.ticks do
+                f(dt or 0.05)
+            end
         end
         W.f6_just = {}
     end
@@ -1019,6 +1049,28 @@ pad("DPAD_LEFT")
 check(shown("2/8"), "left on the badge goes back a part")
 pad("DPAD_RIGHT")
 
+-- 0.4.2: on a motorbike (VI-Stance 0.8.2 reports the plate BIKE) the badge offers only tire size, width and profile
+P.plate = "BIKE"
+tick(4)
+check(shown("3/3") and not shown("Spur") and not shown("3/8"), "0.4.2: a motorbike: three parts, no track")
+pad("A")
+check(shown("Radgröße") and shown("1/3"), "0.4.2: a motorbike: its first part is the tire size")
+pad("A")
+check(shown("Radbreite") and shown("2/3"), "0.4.2: a motorbike: then the tire width")
+pad("DPAD_UP")
+pad("DPAD_UP") -- tire width front, its up key
+pad("A")
+check(P.v.front_wheel_width == 101, "0.4.2: a motorbike: the front tire gets wider")
+pad("DPAD_LEFT")
+check(P.v.front_wheel_width == 100, "0.4.2: and back")
+pad("DPAD_DOWN")
+pad("DPAD_DOWN") -- the badge
+pad("A")
+check(shown("3/3"), "0.4.2: a motorbike: the profile last")
+P.plate = "VI 4711"
+tick(4)
+check(shown("3/8") and shown("Spur"), "0.4.2: back in the car, all eight parts again")
+
 print("== 5 wheel parts")
 pad("A")
 check(shown("Radgröße") and shown("4/8") and shown("100%"), "the wheel size part")
@@ -1145,6 +1197,21 @@ press("controls", downs) -- from the badge to the rear's up key
 press("controls", rights)
 check(P.v.rear_height == rh9 + 5, "the game's menu down and right raise the rear")
 W.pad_connected = true
+-- 0.4.1: VISE reports a pad (another or a virtual one) but not the DualSense in the hand: the game's buttons
+-- still count, from any of the three families
+rh9 = P.v.rear_height
+press("controls", 0x82A9B758) -- script pad right
+check(P.v.rear_height == rh9 + 5, "0.4.1: with a pad VISE reports, the game's script pad right still raises the rear")
+press("controls", 0xDEB34313) -- frontend right
+check(P.v.rear_height == rh9 + 10, "0.4.1: and the frontend family too")
+-- a button VISE and the game both see, the game a tick longer: one press
+W.pad.DPAD_RIGHT, W.controls[rights] = true, true
+tick()
+W.pad.DPAD_RIGHT = false
+tick()
+W.controls[rights] = false
+tick(2)
+check(P.v.rear_height == rh9 + 15, "0.4.1: seen by VISE and the game, one step (" .. tostring(P.v.rear_height - rh9) .. ")")
 
 print("== 10 closing")
 pad("B")
@@ -1219,7 +1286,13 @@ check(W.app_adds == 1, "its own icon at once, as any app (the phone folder, if i
 bus_send("vise-apps:hello", { app = "trailer", version = "0.4.5" })
 tick(130)
 check(W.app_removed == 0 and W.app_adds == 1, "a hello of Trailer Hoes 0.4.5/0.4.6 changes nothing now")
-check(#W.bus_sent == 0, "and it sends nothing on the bus")
+local others = 0
+for _, m in W.bus_sent do
+    if m.name ~= "vise_stance.parts?" then
+        others += 1
+    end
+end
+check(others == 0, "and it sends nothing on the bus (0.5.0: but the question for its parts)")
 
 print("== 14 a car the rays and bones don't find")
 W.no_wheel_bones = true
@@ -1301,6 +1374,121 @@ check(not logged("drawing the app failed"), "0.3.2: drawing never failed (as in 
 
 check(logged("in a car: true; VI-Stance: online true, selected true") and logged("in a car: false; VI-Stance: online true"),
     "0.3.13: what VI-Stance reports in a car and on foot is logged")
+print("== 16 the Settings' Mod settings tab: which parts the phone offers (0.5.0)")
+for _, f in vm.unloads do
+    f("reload")
+end
+world_reset()
+plugin_reset()
+W.parts_answer = nil -- the real settings script answers
+W.live_bus = true
+load_vm()
+tick(3)
+load_settings_vm() -- loaded after the app: it tells the app when it starts
+tick(3)
+-- the Settings' Mod settings tab, as vise-apps' plugin sees it: the latest offer
+local function page_offer(): any
+    local last = nil
+    for _, m in W.bus_sent do
+        if m.name == "vise-mod-settings:offer" then
+            last = m.payload
+        end
+    end
+    return last
+end
+local function row(label: string): any
+    local o = page_offer()
+    for _, r in (o and o.rows) or {} do
+        if r.label == label then
+            return r
+        end
+    end
+    return nil
+end
+local function flip(r: any, on: boolean)
+    bus_send("vise-mod-settings:set", { id = "vise_stance", key = r.key, on = on })
+end
+local o = page_offer()
+check(o and o.id == "vise_stance" and o.title == "Stance-Handy-App" and #o.rows == 8,
+    "offered to the Mod settings tab: a section, a switch per part (German)")
+local hoehe, sturz, breite = row("Höhe"), row("Sturz"), row("Radbreite")
+check(hoehe and hoehe.on and row("Spur") and row("Spur").on and row("Radgröße") and row("Radgröße").on
+    and row("Automatik") and row("Ablauf") and row("Profil"), "height, track, wheel size, automatic, sequence, profile: on")
+check(sturz and sturz.on == false and breite and breite.on == false, "camber and wheel width: off at first")
+check(logged("parts from Mod settings: off: camber, rim"), "the app heard which parts are on")
+open_app()
+check(shown("1/6") and not shown("1/8"), "the phone offers six parts")
+local offers = 0
+for _, m in W.bus_sent do
+    offers += if m.name == "vise-mod-settings:offer" then 1 else 0
+end
+flip(sturz, true)
+tick(2)
+check(shown("1/7"), "camber switched on in Mod settings: offered at once")
+check(row("Sturz").on == true, "offered again to the page, camber on")
+check(W.disk.vise_stance_settings and W.disk.vise_stance_settings.parts and W.disk.vise_stance_settings.parts.camber == true,
+    "kept in the settings script's own store")
+check(store_ok() and (W.disk.vi_stance == nil or W.disk.vi_stance.phone_parts == nil),
+    "the panel's store keeps only VI-Stance's commands (the plugin refuses any other field)")
+flip(hoehe, false)
+tick(2)
+check(shown("1/6"), "height switched off: gone from the phone")
+bus_send("vise-mod-settings:set", { id = "other_mod", key = "air", on = true })
+bus_send("vise-mod-settings:set", { id = "vise_stance", key = "nonsense", on = true })
+bus_send("vise-mod-settings:set", { id = "vise_stance", key = "air", on = "yes" })
+tick(2)
+check(shown("1/6") and row("Höhe").on == false, "another mod's switch or a broken one changes nothing")
+local asked_before = 0
+for _, m in W.bus_sent do
+    asked_before += if m.name == "vise-mod-settings:offer" then 1 else 0
+end
+bus_send("vise-mod-settings:ask", {})
+local asked_after = 0
+for _, m in W.bus_sent do
+    asked_after += if m.name == "vise-mod-settings:offer" then 1 else 0
+end
+check(asked_after == asked_before + 1 and asked_before > offers, "the plugin asks: offered again")
+for _, f in svm.unloads do
+    f("reload")
+end
+local gone = nil
+for _, m in W.bus_sent do
+    if m.name == "vise-mod-settings:gone" then
+        gone = m.payload
+    end
+end
+check(gone and gone.id == "vise_stance", "a reload of the settings script takes its section away")
+load_settings_vm()
+tick(3)
+check(row("Sturz") and row("Sturz").on == true and row("Höhe") and row("Höhe").on == false,
+    "loaded again: the switches as chosen")
+W.lang = joaat("en")
+tick(110)
+check(row("Camber") and row("Wheel width") and not row("Sturz") and #page_offer().rows == 8,
+    "the game's language changed: the same switches in English")
+check(page_offer().title == "Stance phone app", "the section too")
+
+print("== 17 without the settings script")
+for _, f in vm.unloads do
+    f("reload")
+end
+for _, f in svm.unloads do
+    f("reload")
+end
+svm = nil
+world_reset()
+plugin_reset()
+W.parts_answer = nil
+W.live_bus = true
+load_vm()
+tick(450)
+check(logged("vise_stance_settings.luau did not answer"), "asked ten times, then said once in the log")
+open_app()
+check(shown("1/6"), "camber and wheel width stay off")
+for _, f in vm.unloads do
+    f("reload")
+end
+
 print("max pieces in a frame: " .. max_count())
 print(string.format("\n%d passed, %d failed", passed, failed))
 if failed > 0 then

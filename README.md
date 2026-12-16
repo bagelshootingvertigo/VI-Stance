@@ -176,6 +176,14 @@ the official VISE UI kit (`ui_kit_draw.luau`,
 
 Phone controls: **arrows**, **Enter**, **Backspace/Escape**, or a gamepad.
 The phone app does not support mouse clicks. Use one tuning interface at a time.
+
+**Which parts the phone offers** is chosen in the game's **Settings**, tab **Mod settings**, section **Stance phone app**: one
+switch per part (Height, Camber, Track, Wheel size, Wheel width, Automatic, Sequence, Profile). **Camber and
+Wheel width are off at first**, so they are set with F6; switch them on there to adjust them on the phone as
+well. F6 always keeps every part. The switches come from `scripts/vise_stance_settings.luau` (in the ZIP),
+which keeps the choice in its own store, `scripts/.data/vise_stance_settings.json`. The **Mod settings** tab comes from
+[vise-apps](https://github.com/bagelshootingvertigo/vise-apps) 0.2.0, an optional download; without it the phone keeps the
+parts chosen last (camber and wheel width off).
 To disable the app, close the game and rename only `scripts/lib/vise_stance_app.luau`
 to `vise_stance_app.luau.disabled`; F6 keeps working. Restore its name to re-enable it.
 

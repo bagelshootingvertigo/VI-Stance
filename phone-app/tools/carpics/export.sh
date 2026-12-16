@@ -9,7 +9,7 @@ G="$1"; OUT="$2"; shift 2
 mkdir -p "$OUT"
 LIST="$HERE/ft_all.txt"
 [ -s "$LIST" ] || "$O" find --game "$G" ".#ft" > "$LIST"
-grep -E '/vehicles/vehicles_(ambulance|bus|cars_[^/]*|coastguard|construction|farm|fire|industrial|military|police|security|trucks|utility|vans)\.rpf/' "$LIST" > "$OUT/land.txt"
+grep -E '/vehicles/vehicles_(ambulance|bus|cars_[^/]*|coastguard|construction|farm|fire|industrial|military|motorbikes|police|quads|security|trucks|utility|vans)\.rpf/' "$LIST" > "$OUT/land.txt"
 # one body per car: name_hi, else name, else name_mid
 sed 's#.*/##; s/\.\#ft$//' "$OUT/land.txt" | sed -E 's/_(hi|mid|lo|lod|vlo)$//' | grep -E '^[a-z0-9]+$' | sort -u > "$OUT/names.txt"
 [ $# -gt 0 ] && printf '%s\n' "$@" > "$OUT/names.txt"

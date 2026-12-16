@@ -6,6 +6,8 @@
 -- and track, wheel size and width, VI-Stance's automatic stopped / driving / parked mode and the
 -- car's profile. Everything VI-Stance's F6 panel offers, except the keyboard binds for presets.
 -- 0.4.0: it runs beside the F6 panel, in the panel's script (see ui/vi_stance.luau), and F6 keeps working.
+-- 0.5.0: which of its parts it offers is switched in the game's Settings, tab "Mod settings" (section "Stance phone app"):
+-- camber and wheel width are off at first, as they are usually set with F6.
 --
 -- It talks to the VI-Stance plugin exactly as that plugin's own panel does, so the plugin stays as
 -- it is: its status block is read with vise.memory.read (512 bytes, protocol 4), its commands are
@@ -35,7 +37,7 @@ if not okp or type(RIMPICS) ~= "table" or type(RIMPICS.rims) ~= "table" then
 end
 
 local App = {}
-App.VERSION = "0.4.0"
+App.VERSION = "0.5.0"
 App.PROTOCOL = 4
 App.MAGIC = 0x56535436
 
@@ -70,7 +72,7 @@ LANGS.en = {
     fb_changed = "Car changed: action ignored", fb_refused = "That change did not work",
     fb_geo = "The car is not ready yet", busy = "One moment...", need_car = "Get in a supported car first",
     part_camber = "Camber", part_track = "Track", part_size = "Wheel size", part_rim = "Wheel width", pad_order = "Order", pad_stand = "Standing", pad_reset = "Reset", w_on = "on", pad_auto = "Auto", k_onoff = "On/Off", k_drive = "Driving", k_stop = "Stopped", k_park = "Parked", k_save = "Save", k_load = "Reload", k_reset = "Reset all", k_erase = "Delete", k_sure = "Sure?",
-    part_air = "Air", part_height = "Height", part_geometry = "Camber & track", part_flow = "Sequence", hint_badge = "A or Left/Right: next part   B: close",
+    part_air = "Air", part_height = "Height", part_geometry = "Camber & track", part_flow = "Sequence", hint_badge = "A or Left/Right: next part   B: close", set_section = "Stance phone app",
     menu = "Menu", hint_key = "A: press (hold: keep going)   Left/Right: adjust", scanning = "Measuring the car...",
 }
 
@@ -101,7 +103,7 @@ LANGS.de = {
     fb_changed = "Auto gewechselt: nicht ausgeführt", fb_refused = "Das ging nicht",
     fb_geo = "Das Auto ist noch nicht bereit", busy = "Moment...", need_car = "Steig zuerst in ein passendes Auto",
     part_camber = "Sturz", part_track = "Spur", part_size = "Radgröße", part_rim = "Radbreite", pad_order = "Reihenfolge", pad_stand = "Stillstand", pad_reset = "Reset", w_on = "an", pad_auto = "Auto", k_onoff = "An/Aus", k_drive = "Fahren", k_stop = "Stehen", k_park = "Parken", k_save = "Speichern", k_load = "Neu laden", k_reset = "Alles zurück", k_erase = "Löschen", k_sure = "Sicher?",
-    part_air = "Luft", part_height = "Höhe", part_geometry = "Sturz & Spur", part_flow = "Ablauf", hint_badge = "A oder Links/Rechts: weiterschalten   B: schließen",
+    part_air = "Luft", part_height = "Höhe", part_geometry = "Sturz & Spur", part_flow = "Ablauf", hint_badge = "A oder Links/Rechts: weiterschalten   B: schließen", set_section = "Stance-Handy-App",
     menu = "Menü", hint_key = "A: drücken (halten: weiter)   Links/Rechts: ändern", scanning = "Vermesse das Auto...",
 }
 
@@ -132,7 +134,7 @@ LANGS.fr = {
     fb_changed = "Voiture changée: action ignorée", fb_refused = "Ce réglage n'a pas marché",
     fb_geo = "La voiture n'est pas encore prête", busy = "Un instant...", need_car = "Monte d'abord dans une voiture compatible",
     part_camber = "Carrossage", part_track = "Voie", part_size = "Taille roue", part_rim = "Largeur roue", pad_order = "Ordre", pad_stand = "Arrêt", pad_reset = "Réinit.", w_on = "oui", pad_auto = "Auto", k_onoff = "Oui/Non", k_drive = "En route", k_stop = "Arrêt", k_park = "Garé", k_save = "Enregistrer", k_load = "Recharger", k_reset = "Tout réinit.", k_erase = "Supprimer", k_sure = "Sûr ?",
-    part_air = "Air", part_height = "Hauteur", part_geometry = "Carrossage & voie", part_flow = "Déroulement", hint_badge = "A ou Gauche/Droite : partie suivante   B : fermer",
+    part_air = "Air", part_height = "Hauteur", part_geometry = "Carrossage & voie", part_flow = "Déroulement", hint_badge = "A ou Gauche/Droite : partie suivante   B : fermer", set_section = "App téléphone Stance",
     menu = "Menu", hint_key = "A : appuyer (maintenir : continuer)   Gauche/Droite : régler", scanning = "Mesure de la voiture...",
 }
 
@@ -163,7 +165,7 @@ LANGS.es = {
     fb_changed = "Coche cambiado: acción ignorada", fb_refused = "Ese cambio no funcionó",
     fb_geo = "El coche aún no está listo", busy = "Un momento...", need_car = "Sube primero a un coche compatible",
     part_camber = "Caída", part_track = "Vía", part_size = "Tamaño rueda", part_rim = "Ancho rueda", pad_order = "Orden", pad_stand = "Detenido", pad_reset = "Reinicio", w_on = "sí", pad_auto = "Auto", k_onoff = "Sí/No", k_drive = "En marcha", k_stop = "Parado", k_park = "Aparcado", k_save = "Guardar", k_load = "Recargar", k_reset = "Todo", k_erase = "Borrar", k_sure = "¿Seguro?",
-    part_air = "Aire", part_height = "Altura", part_geometry = "Caída y vía", part_flow = "Secuencia", hint_badge = "A o Izq./Der.: siguiente parte   B: cerrar",
+    part_air = "Aire", part_height = "Altura", part_geometry = "Caída y vía", part_flow = "Secuencia", hint_badge = "A o Izq./Der.: siguiente parte   B: cerrar", set_section = "App de teléfono Stance",
     menu = "Menú", hint_key = "A: pulsar (mantener: seguir)   Izq./Der.: ajustar", scanning = "Midiendo el coche...",
 }
 
@@ -194,7 +196,7 @@ LANGS.it = {
     fb_changed = "Auto cambiata: azione ignorata", fb_refused = "Questa modifica non è riuscita",
     fb_geo = "L'auto non è ancora pronta", busy = "Un attimo...", need_car = "Sali prima su un'auto compatibile",
     part_camber = "Campanatura", part_track = "Carreggiata", part_size = "Misura ruota", part_rim = "Larghezza ruota", pad_order = "Ordine", pad_stand = "Sosta", pad_reset = "Reset", w_on = "sì", pad_auto = "Auto", k_onoff = "Sì/No", k_drive = "Marcia", k_stop = "Fermo", k_park = "Parcheggio", k_save = "Salva", k_load = "Ricarica", k_reset = "Azzera", k_erase = "Elimina", k_sure = "Sicuro?",
-    part_air = "Aria", part_height = "Altezza", part_geometry = "Campanatura e carreggiata", part_flow = "Sequenza", hint_badge = "A o Sinistra/Destra: parte successiva   B: chiudi",
+    part_air = "Aria", part_height = "Altezza", part_geometry = "Campanatura e carreggiata", part_flow = "Sequenza", hint_badge = "A o Sinistra/Destra: parte successiva   B: chiudi", set_section = "App telefono Stance",
     menu = "Menu", hint_key = "A: premi (tieni: continua)   Sinistra/Destra: regola", scanning = "Misuro l'auto...",
 }
 
@@ -225,7 +227,7 @@ LANGS.pt = {
     fb_changed = "Carro mudou: ação ignorada", fb_refused = "Essa mudança não funcionou",
     fb_geo = "O carro ainda não está pronto", busy = "Um momento...", need_car = "Entra primeiro num carro compatível",
     part_camber = "Cambagem", part_track = "Bitola", part_size = "Tamanho roda", part_rim = "Largura roda", pad_order = "Ordem", pad_stand = "Paragem", pad_reset = "Repor", w_on = "sim", pad_auto = "Auto", k_onoff = "Sim/Não", k_drive = "A andar", k_stop = "Parado", k_park = "Estacionado", k_save = "Guardar", k_load = "Recarregar", k_reset = "Repor tudo", k_erase = "Apagar", k_sure = "Certeza?",
-    part_air = "Ar", part_height = "Altura", part_geometry = "Camber e via", part_flow = "Sequência", hint_badge = "A ou Esq./Dir.: parte seguinte   B: fechar",
+    part_air = "Ar", part_height = "Altura", part_geometry = "Camber e via", part_flow = "Sequência", hint_badge = "A ou Esq./Dir.: parte seguinte   B: fechar", set_section = "App de telefone Stance",
     menu = "Menu", hint_key = "A: premir (manter: continuar)   Esq./Dir.: ajustar", scanning = "A medir o carro...",
 }
 
@@ -256,7 +258,7 @@ LANGS.pl = {
     fb_changed = "Zmiana auta: pominięto", fb_refused = "Ta zmiana się nie udała",
     fb_geo = "Auto nie jest jeszcze gotowe", busy = "Chwila...", need_car = "Najpierw wsiądź do pasującego auta",
     part_camber = "Pochylenie", part_track = "Rozstaw", part_size = "Rozmiar koła", part_rim = "Szerokość koła", pad_order = "Kolejność", pad_stand = "Postój", pad_reset = "Reset", w_on = "wł.", pad_auto = "Auto", k_onoff = "Wł./Wył.", k_drive = "Jazda", k_stop = "Postój", k_park = "Parking", k_save = "Zapisz", k_load = "Wczytaj", k_reset = "Resetuj", k_erase = "Usuń", k_sure = "Na pewno?",
-    part_air = "Powietrze", part_height = "Wysokość", part_geometry = "Pochylenie i rozstaw", part_flow = "Przebieg", hint_badge = "A lub Lewo/Prawo: następna część   B: zamknij",
+    part_air = "Powietrze", part_height = "Wysokość", part_geometry = "Pochylenie i rozstaw", part_flow = "Przebieg", hint_badge = "A lub Lewo/Prawo: następna część   B: zamknij", set_section = "Aplikacja Stance w telefonie",
     menu = "Menu", hint_key = "A: naciśnij (przytrzymaj: dalej)   Lewo/Prawo: zmień", scanning = "Mierzę auto...",
 }
 
@@ -520,14 +522,33 @@ local C = {
     -- 0.3.8: the little LCD windows beside the keys, and the screen's lines
 }
 
-local MENU_NAMES = { "INPUT_GAME_MENU_UP", "INPUT_GAME_MENU_DOWN", "INPUT_GAME_MENU_LEFT", "INPUT_GAME_MENU_RIGHT",
-    "INPUT_GAME_MENU_ACCEPT", "INPUT_GAME_MENU_CANCEL" }
+-- 0.4.1: up, down, left, right, A, B in all three of the game's families (game menu, script pad, frontend),
+-- as VISE's own UI kit reads them: which family the game keeps mapped outside its own menus differs, and a pad
+-- only the game reads (a DualSense) comes only through these.
+local MENU = {
+    { 0x911CB09E, 0x0DC15ADD, 0x6319DB71 }, { 0x4403F97F, 0xB1DA5574, 0x05CA7C52 },
+    { 0xAD7FCC5B, 0x1AF81D9E, 0xA65EBAB4 }, { 0x65F9EC5B, 0x82A9B758, 0xDEB34313 },
+    { 0x43DBF61F, 0x37933367, 0xC7B5340A }, { 0x308588E6, 0x22A3B800, 0x156F7119 },
+}
+local FAMILY = { "game menu", "script pad", "frontend" }
 local PADS = { "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT", "DPAD_RIGHT", "A", "B" }
 local KEYS = { { 0x26 }, { 0x28 }, { 0x25 }, { 0x27 }, { 0x0D }, { 0x08, 0x1B } }
 local UP, DOWN, LEFT, RIGHT, ACCEPT, BACK = 1, 2, 3, 4, 5, 6
 local HOLD_SAVE = 0.8 -- seconds A is held on a preset to save it
 -- 0.2.1: what the controller's lower part shows, one after the other (the badge goes on)
 local PARTS = { "air", "camber", "track", "size", "rim", "auto", "flow", "profile" }
+-- 0.4.2: a motorbike (VI-Stance 0.8.2 keeps it under the plate BIKE) has only its tire size and width
+local BIKE_PARTS = { "size", "rim", "profile" }
+-- 0.5.0: which parts the phone offers, switched in the game's Settings, tab Mod settings; camber and wheel width are
+-- off at first (players set them with F6), every other part is on. Kept in the panel script's store.
+local PART_DEFAULT = { air = true, camber = false, track = true, size = true, rim = false, auto = true, flow = true, profile = true }
+-- the part's name under Mod settings: the badge's word, "Height" for the air part
+local PART_LABEL = { air = "part_height", camber = "part_camber", track = "part_track", size = "part_size",
+    rim = "part_rim", auto = "auto", flow = "part_flow", profile = "profile" }
+App.PART_DEFAULT = PART_DEFAULT
+App.PART_LABEL = PART_LABEL
+App.PARTS = PARTS
+App.HASH = HASH
 
 function App.new(cfg: any): any
     local test: any = (vise :: any).test or {}
@@ -649,6 +670,38 @@ function App.new(cfg: any): any
         part = 1, -- 0.2.1: which of PARTS the controller's lower part shows
     }
 
+    -- 0.4.2: the parts the controller offers for the vehicle in hand
+    -- 0.5.0: the parts switched on under Mod settings. scripts/vise_stance_settings.luau owns those
+    -- switches and keeps them in its own store (the panel script's store may hold only VI-Stance's
+    -- commands: the plugin refuses any other field); it tells this app on VISE's event bus. Until it has
+    -- answered, PART_DEFAULT.
+    local offered: { [string]: boolean } = table.clone(PART_DEFAULT)
+    local parts_heard = false
+    local parts_asked = 0 -- how often the settings script was asked
+    local parts_ask_at = 0.0
+    local offered_list: { string }? = nil
+    local offered_bike = false
+
+    local function parts(): { string }
+        local bike = state ~= nil and state.selected and state.plate == "BIKE"
+        if offered_list == nil or bike ~= offered_bike then
+            local list = {}
+            for _, p in (if bike then BIKE_PARTS else PARTS) do
+                if offered[p] then
+                    table.insert(list, p)
+                end
+            end
+            -- every part switched off: the profile part stays, so the app still shows the car
+            offered_list = if #list > 0 then list else { "profile" }
+            offered_bike = bike
+        end
+        local list = offered_list :: { string }
+        if app.part > #list then
+            app.part = 1
+        end
+        return list
+    end
+
     local function value_row(name: string, label: string?): any
         local spec = VALUES[name]
         local n = if state then state[name] else nil
@@ -686,7 +739,7 @@ function App.new(cfg: any): any
             -- 0.3.1: every part is the controller's: two pads of two grey keys, the badge between
             -- them, each pad's name on the left and its value on the right. Arrow keys step a value
             -- (held, they keep going); word keys do one thing, their state on the right.
-            local part = PARTS[app.part]
+            local part = parts()[app.part]
             local list: { any } = {}
             local function arrows(name: string, title: string, pad: number)
                 for _, d in { 1, -1 } do
@@ -811,14 +864,19 @@ function App.new(cfg: any): any
 
     -- ---------------------------------------------------------- input
 
-    local MENU = {}
-    for i, n in MENU_NAMES do
-        MENU[i] = vise.joaat(n)
-    end
-
-    local function control_down(h: number): boolean
-        local ok, v = call("PAD::IS_CONTROL_PRESSED", "i32,u32->b", 0, h)
-        return ok and v == true
+    local said_family: { [number]: boolean } = {}
+    local function control_down(list: { number }): boolean
+        for i, h in list do
+            local ok, v = call("PAD::IS_CONTROL_PRESSED", "i32,u32->b", 0, h)
+            if ok and v == true then
+                if not said_family[i] then
+                    said_family[i] = true
+                    log("the game's " .. FAMILY[i] .. " buttons reach the app")
+                end
+                return true
+            end
+        end
+        return false
     end
     local function key_down(vk: number): boolean
         local ok, v = pcall(vise.input.is_key_down, vk)
@@ -833,12 +891,11 @@ function App.new(cfg: any): any
         return if ok and type(v) == "number" then v else 0
     end
 
-    -- Up, down, left, right, A, B: held now from any source. The game's own menu buttons count only
-    -- while VISE has no pad of its own (a DualSense the runner reads itself, Trailer Hoes 0.4.4); they
-    -- are read before the app switches them off for the phone.
+    -- Up, down, left, right, A, B: held now from any source, the game's own menu buttons too (a DualSense
+    -- the runner reads itself reaches only the game); they are read before the app switches them off for the
+    -- phone. 0.4.1: always, not only while VISE has no pad: VISE can report a pad and still not see the one in
+    -- the hand. One held state for all sources, so a button seen by both is one press.
     local function signals(): { boolean }
-        local okc, connected = pcall(vise.input.pad_connected)
-        local game = not (okc and connected == true)
         local y, x = axis("LEFT_Y"), axis("LEFT_X")
         local s = {}
         for i = 1, 6 do
@@ -846,9 +903,7 @@ function App.new(cfg: any): any
             for _, k in KEYS[i] do
                 d = d or key_down(k)
             end
-            if game then
-                d = d or control_down(MENU[i])
-            end
+            d = d or control_down(MENU[i])
             s[i] = d
         end
         s[UP] = s[UP] or y > 0.5
@@ -1045,6 +1100,17 @@ function App.new(cfg: any): any
         read_state()
         self.last_feedback = if state then state.feedback else nil
         log("the app opens (" .. app.mode .. ", drawing " .. tostring(b) .. ")")
+        -- 0.4.1: which controller VISE reads, once per opening: a report of buttons that do nothing then says
+        -- whether VISE sees the pad in the hand at all (a DualSense the runner reads itself, it does not)
+        do
+            local inp: any = vise.input
+            local function ask(f: string): string
+                local ok, v = pcall(function() return inp[f]() end)
+                return if ok and v ~= nil then tostring(v) else "?"
+            end
+            log("controller: VISE " .. (if ask("pad_connected") == "true" then "reads a pad: " .. ask("pad_type") .. " '"
+                .. ask("pad_name") .. "' through " .. ask("pad_backend") else "reads no pad (only keys)"))
+        end
     end
     self.open_app = open_app
 
@@ -1132,7 +1198,7 @@ function App.new(cfg: any): any
         elseif fire[LEFT] or fire[RIGHT] then
             local dir = if fire[LEFT] then -1 else 1
             if row.kind == "badge" then
-                app.part = (app.part - 1 + dir) % #PARTS + 1
+                app.part = (app.part - 1 + dir) % #parts() + 1
                 return
             end
             if row.kind == "value" or (row.kind == "key" and row.up) then
@@ -1154,7 +1220,7 @@ function App.new(cfg: any): any
                 end
                 key_flash = { row = sel[1], until_t = clock + 0.15 }
             elseif row.kind == "badge" then
-                app.part = app.part % #PARTS + 1
+                app.part = app.part % #parts() + 1
                 app.confirm_erase = 0
             elseif row.kind == "value" then
                 if row.reset then
@@ -1706,7 +1772,7 @@ function App.new(cfg: any): any
             end
             Draw.rect(X + 10 * s, gy + 1.5 * s, W - 20 * s, 40 * s, C.bg)
             Draw.rect(X + 30 * s, gy, W - 60 * s, 3 * s, C.line)
-            if state and state.selected then
+            if state and state.selected and state.plate ~= "BIKE" then -- 0.4.2: a motorbike has no ride height
                 T(tr("r") .. " " .. signed(state.rear_height, ""), sx(wr.y), gy + 10 * s,
                     { size = 22 * s, face = "bold", color = C.white, align = "center" })
                 T(tr("f") .. " " .. signed(state.front_height, ""), sx(wf.y), gy + 10 * s,
@@ -1780,7 +1846,7 @@ function App.new(cfg: any): any
         Draw.rect(X + 10 * s, gy + 1.5 * s, W - 20 * s, 40 * s, C.bg)
         Draw.rect(X + 30 * s, gy, W - 60 * s, 3 * s, C.line)
         -- each axle's height under its wheel
-        if state and state.selected then
+        if state and state.selected and state.plate ~= "BIKE" then -- 0.4.2: a motorbike has no ride height
             T(tr("r") .. " " .. signed(state.rear_height, ""), sx(wr.y), gy + 10 * s,
                 { size = 22 * s, face = "bold", color = C.white, align = "center" })
             T(tr("f") .. " " .. signed(state.front_height, ""), sx(wf.y), gy + 10 * s,
@@ -1905,7 +1971,7 @@ function App.new(cfg: any): any
         -- (or each word key's state) on the right.
         local kx, kw, kh = X + W / 2 - 104 * s, 208 * s, 66 * s
         local top = by + bh + 24 * s
-        local part = PARTS[app.part]
+        local part = parts()[app.part]
         Draw.round_rect(X + 40 * s, top - 8 * s, W - 80 * s, 2 * kh + 26 * s, 60 * s, C.rubber)
         Draw.round_rect(X + 40 * s, top + 2 * kh + 92 * s, W - 80 * s, 2 * kh + 26 * s, 60 * s, C.rubber)
         Draw.round_rect(kx - 14 * s, top - 8 * s, kw + 28 * s, 4 * kh + 126 * s, 30 * s, C.rubber_hi)
@@ -1930,7 +1996,7 @@ function App.new(cfg: any): any
                 local col = if chosen then C.white else C.muted
                 T(tr(if part == "auto" or part == "profile" then part else "part_" .. part), rcx, y + 16 * s,
                     { size = 20 * s, face = "bold", color = col, align = "center", max_width = lcd_w + 40 * s })
-                T(app.part .. "/" .. #PARTS, lcx, y + 16 * s, { size = 20 * s, face = "bold", color = col, align = "center" })
+                T(app.part .. "/" .. #parts(), lcx, y + 16 * s, { size = 20 * s, face = "bold", color = col, align = "center" })
             elseif row.kind == "key" then
                 local down = chosen and ((key_rep ~= nil and key_rep.row == r)
                     or (key_flash ~= nil and key_flash.row == r and clock < key_flash.until_t))
@@ -2135,6 +2201,48 @@ function App.new(cfg: any): any
         return ok and type(n) == "number" and n > 0
     end
 
+    -- ---------------------------------------------------------- the parts from Mod settings (0.5.0)
+
+    local function take_parts(p: any)
+        if type(p) ~= "table" then
+            return
+        end
+        local said = {}
+        for _, k in PARTS do
+            if type(p[k]) == "boolean" then
+                offered[k] = p[k]
+            end
+            if not offered[k] then
+                table.insert(said, k)
+            end
+        end
+        offered_list = nil
+        log("parts from Mod settings: " .. (if #said > 0 then "off: " .. table.concat(said, ", ") else "all on"))
+        parts_heard = true
+    end
+
+    if type(vise.events) == "table" and type(vise.events.on) == "function" then
+        pcall(vise.events.on, "vise_stance.parts", take_parts)
+    end
+
+    -- asks the settings script for the parts: every 2 s, 10 times, until it answers
+    local function parts_step()
+        if parts_heard or parts_asked >= 10 or clock < parts_ask_at then
+            return
+        end
+        if type(vise.events) ~= "table" or type(vise.events.emit) ~= "function" then
+            parts_asked = 10
+        else
+            parts_asked += 1
+            parts_ask_at = clock + 2
+            pcall(vise.events.emit, "vise_stance.parts?", App.VERSION)
+        end
+        if parts_asked >= 10 then
+            log("scripts/vise_stance_settings.luau did not answer: camber and wheel width stay off "
+                .. "(with that script they are switched in the game's Settings, tab Mod settings)")
+        end
+    end
+
     -- ---------------------------------------------------------- tick
 
     function self.tick(dt: number)
@@ -2152,6 +2260,7 @@ function App.new(cfg: any): any
             return
         end
         language_step(dt)
+        parts_step()
         local launched = icon_step()
 
         if app.open or #pending > 0 then
