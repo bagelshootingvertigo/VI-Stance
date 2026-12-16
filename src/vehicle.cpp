@@ -360,7 +360,7 @@ static bool apply_geometry_frame(GeometryBinding& binding,Profile adjustment,con
                 if(!continuous)w.dimensions.contact_pending=true;
                 if(!dirty_rig(w.wheel)) {error="Wheel rig refresh failed";return false;}
             }
-            if(std::abs(current_height[i]-target_height[i])>0.0000001f) {
+            if(binding.refresh_height || std::abs(current_height[i]-target_height[i])>0.0000001f) {
                 if(!set_height(base,w.wheel,w.runtime,target_height[i])) {
                     float actual{};
                     if(read(w.runtime+0x48,actual) && std::isfinite(actual)) w.applied_height=actual;
@@ -369,6 +369,7 @@ static bool apply_geometry_frame(GeometryBinding& binding,Profile adjustment,con
                 w.applied_height=target_height[i];
             }
         }
+        binding.refresh_height=false;
         if(continuous)return true; // Native continuous rig/height updates; no spring reset per frame.
         // Refresh contacts only after physical support, track and suspension
         // changes, so the native cache observes the complete combined target.
@@ -382,6 +383,17 @@ static bool apply_geometry_frame(GeometryBinding& binding,Profile adjustment,con
 bool apply_geometry(GeometryBinding& b,Profile p,std::string& error) noexcept {return apply_geometry_frame(b,p,nullptr,nullptr,false,error);}
 bool apply_airfit_geometry(GeometryBinding& b,Profile p,const Stance& s,std::string& error) noexcept {return apply_geometry_frame(b,p,&s,nullptr,true,error);}
 bool apply_controlled_airfit_geometry(GeometryBinding& b,Profile p,const Stance& s,const std::array<int,2>& reference,bool maintain,std::string& error) noexcept {return apply_geometry_frame(b,p,&s,&reference,!maintain,error);}
+bool read_suspension_sample(const GeometryBinding& binding,SuspensionSample& out) noexcept {
+    if(!binding.bound || binding.vehicle.wheel_count!=4)return false;
+    for(unsigned i=0;i<4;++i){
+        const auto& w=binding.wheels[i];
+        std::uintptr_t owner{},runtime{};
+        if(!w.wheel || !w.runtime || !read(w.wheel+0x1180,runtime) || runtime!=w.runtime ||
+           !read(runtime,owner) || owner!=binding.vehicle.address || !read(runtime+0x60,out[i]))return false;
+        for(float v:out[i])if(!std::isfinite(v) || std::abs(v)>2.0f)return false;
+    }
+    return true;
+}
 bool capture_airfit_reference(const GeometryBinding& binding,std::array<int,2>& out,std::string& error) noexcept {
     if(!binding.bound){error="No suspension binding";return false;}
     if(binding.vehicle.wheel_count==2){error="Airfit needs a four-wheel car";return false;}

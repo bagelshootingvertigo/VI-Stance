@@ -1,4 +1,4 @@
-# Airfit — v0.8.1-alpha.1
+# Airfit — v0.8.3-alpha.1
 
 Airfit and mouse UI clicks were validated in game by the maintainer. CPU suites
 and the official Luau integration fixture pass. The final Ctrl/F6 camera fix
@@ -47,7 +47,10 @@ The checkbox cannot enable with an empty selected slot (including Parked when
 configured). While enabled, slot cycling skips empty presets; Off remains available.
 
 - Parked: engine is off, regardless of speed; this takes priority over stopped/moving.
-- Restarting: immediately return to Moving above 2 km/h, otherwise Stopped.
+- Engine shutdown and restart: wait 0.5 s before starting the automatic transition.
+  A reversal cancels the pending change. A manual selection during the delay wins.
+  First observation of a parked car is not a shutdown and adds no delay.
+- Restarting: return to Moving above 2 km/h at the end of the delay, otherwise Stopped.
   The selected duration/axle order still makes the resulting stance transition smooth.
 - Moving: above 2 km/h.
 - Stopped: below 0.5 km/h for 2 seconds.
@@ -106,7 +109,7 @@ existing confirmation; global key bindings are preserved.
 No sound controls, placeholder sound or extracted game audio are included, and
 no audio native event is called.
 
-## Physics wake during transitions (unreleased fix)
+## Physics wake during transitions (v0.8.3-alpha.1)
 
 The engine can sleep at rest even while programmed wheel heights reach their
 targets. Airfit now wakes the validated vehicle after successful interpolation
@@ -115,4 +118,6 @@ the endpoint. Static maintenance stays wake-free afterward. Reapplying the same
 preset can also wake a body stuck at an older pose. A failed native wake pauses
 logical progress rather than declaring the target reached. Easing, order,
 duration, saved values and collision/contact handling are unchanged. No velocity,
-force or teleport workaround is used. The maintainer validated the local fix in game.
+force or teleport workaround is used for Airfit transitions. The maintainer
+validated the local transition fix in game. The separate first-delivery wake
+experiment is described in [geometry](geometry.md).

@@ -47,11 +47,13 @@ When VI-Stance changes it, the app shows "VI-Stance is not running" until it is 
 
 ## Install (game closed)
 
-For the official VI-Stance v0.8.2-alpha.1 release, first install its standard
-`windows-x64.zip`, then optionally extract `phone-addon.zip` into the same runner
-folder. This addon includes the matching pictures/tables and does not replace
-the F6 script. The source/manual procedure below remains available.
+Extract the **VI-Stance-v0.8.3-alpha.1-windows-x64.zip** release beside the runner
+executable. The plugin, F6 panel, phone app, icon, pictures and lookup tables are
+all included. The phone needs official VISE 0.5.0+, Luau and the UI kit below.
+To disable it, rename `scripts/lib/vise_stance_app.luau` to
+`vise_stance_app.luau.disabled`. F6 remains available.
 
+### Manual installation from source
 
 1. VI-Stance as its README says (a version whose `ui/vi_stance.luau` starts the phone app): `plugins/vi-stance.asi` and `plugins/vi-stance/` into the
    runner folder (`Larp/bin`). Leave out VI-Stance's `scripts/` file; the plugin writes it itself.

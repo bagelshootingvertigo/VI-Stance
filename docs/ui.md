@@ -1,6 +1,6 @@
 # Dedicated UI and official dependencies
 
-## Optional phone and F6 ownership (unreleased fix)
+## Optional phone and F6 ownership (v0.8.3-alpha.1)
 
 F6 and the optional phone retain one shared command queue. The phone receives
 the panel visibility callback and closes its tuning view while F6 is open, so

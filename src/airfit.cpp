@@ -38,6 +38,18 @@ bool AirTransition::advance(double dt) noexcept {
 }
 std::optional<AirMotion> AirAutomatic::update(double speed,double dt,bool engine_running) noexcept {
     if(!std::isfinite(dt) || dt<0 || (engine_running && (!std::isfinite(speed) || speed<0)))return {};
+    // First observation is a spawn, not an ignition event. Count only time
+    // after the first changed sample, and discard short off/on glitches.
+    if(!engine_running_)engine_running_=engine_running;
+    const bool engine_changed=engine_running!=*engine_running_;
+    if(engine_changed){
+        if(!engine_delay_){engine_delay_=0.5;return {};}
+        *engine_delay_-=dt;
+        if(*engine_delay_>1e-9)return {};
+        engine_running_=engine_running;
+    }
+    const bool keep_manual=engine_changed && manual_during_delay_;
+    engine_delay_.reset();manual_during_delay_=false;
     AirMotion next=state_;
     if(!engine_running){next=AirMotion::Parked;stopped_time_=0;}
     // Restart must leave Parked even inside the normal speed dead band.
@@ -46,7 +58,8 @@ std::optional<AirMotion> AirAutomatic::update(double speed,double dt,bool engine
     else if(speed<0.5/3.6){stopped_time_+=std::min(dt,0.1);if(stopped_time_>=2.0)next=AirMotion::Stopped;}
     else stopped_time_=0;
     if(next==state_)return {};
-    const auto previous=state_;state_=next;if(previous!=AirMotion::Unknown)manual_=false;
+    const auto previous=state_;state_=next;
+    if(!keep_manual && (engine_changed || previous!=AirMotion::Unknown))manual_=false;
     return manual_?std::optional<AirMotion>{}:next;
 }
 }

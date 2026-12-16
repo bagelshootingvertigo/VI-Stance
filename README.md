@@ -1,13 +1,25 @@
 # VI-Stance
 
-## Unreleased fixes — suspension transitions and F6
+## v0.8.3-alpha.1 — first appearance, Airfit and phone app
 
-Airfit now keeps the physical suspension active through both axle phases and
-briefly after completion. Front first / Rear first no longer need a throttle
-nudge to reach their final height at rest. Preset values and transition timing
-remain unchanged. The optional phone yields input to F6 while its panel is open;
-phone errors no longer stop F6. These fixes are in source, not the existing
-v0.8.2-alpha.1 release archive.
+**[Download the Windows x64 ZIP](https://github.com/embrayage/VI-Stance/releases/download/v0.8.3-alpha.1/VI-Stance-v0.8.3-alpha.1-windows-x64.zip)**.
+One archive now includes the plugin, F6 panel, Stance phone app and matching car
+and rim pictures. Extract both folders beside the runner executable. To install
+only F6 on a fresh setup, extract just `plugins/`. See [phone setup](#phone-app-optional)
+for requirements and how to disable a previously installed app.
+
+- Saved four-wheel cars can receive their stance **before you get in**, including
+  personal cars at startup and Scooter Bros deliveries. Discovery checks streamed
+  vehicles within 100 m and requires an exact model and plate match. It does not
+  change your F6 or phone selection.
+- A parked car gets a second physics wake if needed. If all four wheels still
+  show a frozen suspension history, a one-time downward wake at 0.05 m/s is
+  attempted without changing horizontal velocity. See [geometry](docs/geometry.md).
+- Airfit waits **0.5 seconds** after engine shutdown or restart before animating.
+  Manual presets and discovery of an already parked vehicle do not incur that delay.
+  Front first and Rear first now keep both axles active through the full transition.
+- F6 takes priority over phone input and remains usable if the phone module fails.
+  Existing profiles, presets and key bindings are preserved.
 
 ## v0.8.2-alpha.1 — Optional phone app, nearby tuning and motorbike wheels
 
@@ -16,10 +28,6 @@ v0.8.2-alpha.1 release archive.
 - Add independent front/rear **wheel diameter and tire width** for motorbikes. Height, camber, track and Airfit remain four-wheel-car features.
 - Motorbikes without plate data use `BIKE` per model; cars retain their real model+plate identity.
 - Preserve existing profiles, presets and binds. GTA VI save synchronization and sound effects are not included.
-
-Download the standard `windows-x64.zip` for VI-Stance and F6. Add the separate
-`phone-addon.zip` only if you want the phone app (official VISE **0.5.0+**, Luau
-and its UI kit required). Close F6 before navigating the phone app.
 
 Thanks to [bagelshootingvertigo](https://github.com/bagelshootingvertigo) for
 [#2](https://github.com/embrayage/VI-Stance/pull/2),
@@ -107,7 +115,7 @@ The current bootstrap uses the standard `plugins/` and `scripts/` runner layout.
 2. If you installed v0.5's modified menu, **restore the official VISE Menu**
    from VISE's own release or your original backup. Keep its personal settings.
 3. Install VISE's official Luau plugin and enable the settings above.
-4. Extract `VI-Stance-v0.8.2-alpha.1-windows-x64.zip` into the runner executable
+4. Extract `VI-Stance-v0.8.3-alpha.1-windows-x64.zip` into the runner executable
    directory, normally `Larp/bin/`.
 5. Launch normally and press **F6** to open VI-Stance.
 
@@ -161,9 +169,9 @@ removes that car's saved settings, zeroes height/track/camber and restores dimen
 
 ## Phone app (optional)
 
-Install the standard ZIP first, then extract **VI-Stance-v0.8.2-alpha.1-phone-addon.zip**
-from this project's release into the same runner folder. It adds `scripts/lib/vise_stance_*`
-without replacing the F6 template. Requires the official VISE UI kit (`ui_kit_draw.luau`,
+The Windows ZIP already includes the app and pictures under `scripts/lib/`.
+The phone requires **official VISE 0.5.0+**, the official Luau plugin and
+the official VISE UI kit (`ui_kit_draw.luau`,
 `ui_kit_font.luau`, `ui_kit_atlas.png`) in `scripts/lib/`.
 
 Phone controls: **arrows**, **Enter**, **Backspace/Escape**, or a gamepad.
@@ -185,8 +193,8 @@ Exiting a car keeps its live settings, including unsaved edits. Within 30 m on f
 stays selected, so its settings can still be changed. Re-entry reuses
 recognized original baselines. Rebuilt wheel/suspension references are recovered
 only after validation, without stacking recognized offsets. Read/binding failures
-are retried, including on foot. A saved car exposed by the last-player-vehicle
-native can be rediscovered without re-entry; there is no world-wide vehicle scan.
+are retried, including on foot. Saved cars can be rediscovered through the last-player-vehicle
+or nearby-vehicle query without re-entry; there is no world-wide vehicle scan.
 
 - Four-wheel cars with recognized bindings. Motorbikes (two wheels): wheel diameter and tire width
   only, front and rear; height, track, camber and Airfit do not apply to them.
@@ -207,7 +215,7 @@ Use Visual Studio 2022 C++ Build Tools, a Windows SDK and CMake 3.24+:
 .\Build.cmd
 ```
 
-Ten CPU suites cover profile parsing, selection, persistence/recovery, geometry
+Eleven CPU suites cover nearby discovery, profile parsing, selection, persistence/recovery, geometry
 and baseline math, plugin ABI without VISE Menu, the UI wire protocol and real
 import-slot input filtering/restoration/coexistence on a synthetic PE fixture.
 The actual shipped UI also passes a headless integration check against the
@@ -218,11 +226,12 @@ The UI also passes against the official v0.4.0 and v0.5.0 Luau binaries. A stand
 been inspected. Exact in-game mission transitions, input capture, display scaling
 and driving stability still need live confirmation.
 
-Fetch official test dependencies (Python 3.10+; not packaged in our release):
+Fetch the official test runtime (not distributed) and the pinned phone assets for the ZIP (Python 3.10+):
 
 ```powershell
 python tools/fetch_official_vise.py
 ./build/Release/ui_runtime_tests.exe ./build/official-vise/plugins/vise-luau.asi ./ui/vi_stance.luau
+python tools/fetch_phone_assets.py
 python tools/package_release.py
 ```
 

@@ -52,6 +52,7 @@ bool air_command(const std::string& command) {
             ensure_air_reference(g.air,g.geometry);
             const auto s=stance_of(with_stance({},current_air_stance()));
             if(g.air_store){g.air_store->save_settings(*g.identity,g.air.config);g.air_store->save_preset(*g.identity,i,s);}
+            g.discovery_dirty=true;
             g.air.config.presets[i]={true,s};g.feedback="Airfit preset "+suffix+" saved.";return true;
         }
         if(command=="air_apply_"+suffix){ensure_air_reference(g.air,g.geometry);start_air_preset(g.air,g.pending,g.observation,i,true);g.feedback="Moving to Airfit preset "+suffix+".";return true;}
@@ -71,7 +72,7 @@ bool air_command(const std::string& command) {
     else if(command=="air_faster")next.duration_ms=std::max(250,next.duration_ms-250);
     else return false;
     validate_airfit(next);if(g.air_store)g.air_store->save_settings(*g.identity,next);
-    g.air.config=next;if(reset_auto)g.air.automatic.reset();
+    g.air.config=next;g.discovery_dirty=true;if(reset_auto)g.air.automatic.reset();
     g.feedback="Airfit settings saved.";return true;
 }
 void poll_air_keys() {

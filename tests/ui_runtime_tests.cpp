@@ -33,7 +33,7 @@ vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx){
     else if(hash==vise::natives::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING)ctx->returns[0]=engine_running;
     return VISE_OK;
 }
-int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.2-alpha.1","Wrong window title");++windows;return 1;}
+int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.3-alpha.1","Wrong window title");++windows;return 1;}
 void VISE_CALL end(void*){}
 void VISE_CALL text(void*,const char* value){labels.emplace_back(value);}
 int VISE_CALL button(void*,const char* label){++buttons;if(press==label){press.clear();return 1;}return 0;}
@@ -64,6 +64,7 @@ bool observe_vehicle(vise::NativeHandle h,VehicleObservation& out,bool) noexcept
     out.model=123;out.plate=h.lo==1?"UI CAR A":"UI CAR B";out.wheel_count=4;return true;
 }
 bool geometry_bindings_verified() noexcept{return true;}
+bool read_suspension_sample(const GeometryBinding&,SuspensionSample&) noexcept{return false;}
 bool bind_geometry(const VehicleObservation& o,GeometryBinding& out,std::string&) noexcept{out={};out.vehicle=o;out.bound=true;return true;}
 bool apply_geometry(GeometryBinding& b,Profile p,std::string&) noexcept{if(!b.bound)return false;car_values[b.vehicle.handle.lo]=p;return true;}
 bool apply_airfit_geometry(GeometryBinding& b,Profile p,const Stance& s,std::string& e) noexcept {return apply_geometry(b,with_stance(p,s),e);}
@@ -166,7 +167,8 @@ int wmain(int argc,wchar_t** argv){
         check(g.air.config.automatic && g.air_store->load({123,"UI CAR A"}).automatic,"Actual UI automatic checkbox did not persist");
         lua_tick(lua_user,.05);press="Parked: Off##air_parked";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
         check(g.air.config.parked==0 && g.air_store->load({123,"UI CAR A"}).parked==0,"Actual UI Parked selector was not saved");
-        engine_running=false;on_tick(nullptr,.05);lua_tick(lua_user,.05);labels.clear();dispatch(0);
+        engine_running=false;for(int i=0;i<11;++i)on_tick(nullptr,.05);
+        lua_tick(lua_user,.05);labels.clear();dispatch(0);
         check(contains("State: Parked (engine off)"),"UI did not display the real engine-off automatic state");
         engine_running=true;on_tick(nullptr,.05);
         lua_tick(lua_user,0.05);
@@ -185,7 +187,7 @@ int wmain(int argc,wchar_t** argv){
         };
         g.pending.front_height_mm=25;apply_pending();publish_ui();drawn.clear();
         pointer_frame(3,0,0,0,0,0,0);
-        check(drawn.contains("Save profile") && drawn.contains("VI-Stance 0.8.2-alpha.1"),"Independent HUD did not render buttons/title");
+        check(drawn.contains("Save profile") && drawn.contains("VI-Stance 0.8.3-alpha.1"),"Independent HUD did not render buttons/title");
         const auto [sx,sy]=drawn.at("Save profile");
         pointer_frame(11,sx+2,sy+2,1,0,sx+2,sy+2);
         pointer_frame(3,sx+2,sy+2,1,1,sx+2,sy+2);

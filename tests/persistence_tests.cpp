@@ -17,12 +17,23 @@ struct SimulatedCar {
     bool engine_running=true,engine_readable=true;
     int native_secondary{};double world_height{};
     bool sleepy_physics{},wake_available=true;unsigned wakes{};Profile body_pose{};
+    bool initialize_on_wake{};
+    bool waiting_for_collision{},attached{},static_body{};
+    unsigned dynamic_requests{};
+    bool ignores_wake{},velocity_available=true;
+    vise::Vec3 velocity{};
+    unsigned velocity_writes{};
+    SuspensionSample travel{};
 };
 std::map<std::uint64_t,SimulatedCar> cars;
 std::uint64_t occupied{};
 unsigned restores{};
 bool switching{};
 std::uint64_t last_vehicle{},active_ped=999;
+std::vector<vise::NativeHandle> nearby_cars;
+std::vector<std::uint64_t> nearby_array;
+std::map<std::uint64_t,vise::Vec3> scene_positions;
+bool nearby_available=true;
 void check(bool value,const char* why) {if(!value) throw std::runtime_error(why);}
 vise_status_t VISE_CALL capability(void*,vise_str_view_t,int32_t* yes) { *yes=1;return VISE_OK; }
 vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx) {
@@ -36,12 +47,51 @@ vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx) {
     }
     if(hash==vise::natives::PHYSICS::ACTIVATE_PHYSICS){
         auto& car=cars[ctx->args[0]];if(!car.wake_available)return VISE_ERR_UNAVAILABLE;
-        ++car.wakes;if(car.sleepy_physics)car.body_pose=car.value;return VISE_OK;
+        ++car.wakes;if(car.initialize_on_wake)car.available=true;
+        if(car.sleepy_physics && !car.waiting_for_collision && !car.static_body && !car.ignores_wake)car.body_pose=car.value;
+        return VISE_OK;
+    }
+    if(hash==vise::natives::VEHICLE::IS_VEHICLE_SEAT_FREE){ctx->returns[0]=ctx->args[0]!=occupied;return VISE_OK;}
+    if(hash==vise::natives::ENTITY::IS_ENTITY_WAITING_FOR_WORLD_COLLISION){ctx->returns[0]=cars.at(ctx->args[0]).waiting_for_collision;return VISE_OK;}
+    if(hash==vise::natives::ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY){ctx->returns[0]=!cars.at(ctx->args[0]).waiting_for_collision;return VISE_OK;}
+    if(hash==vise::natives::ENTITY::IS_ENTITY_ATTACHED){ctx->returns[0]=cars.at(ctx->args[0]).attached;return VISE_OK;}
+    if(hash==vise::natives::ENTITY::DOES_ENTITY_HAVE_PHYSICS){ctx->returns[0]=cars.at(ctx->args[0]).available;return VISE_OK;}
+    if(hash==vise::natives::ENTITY::IS_ENTITY_STATIC){ctx->returns[0]=cars.at(ctx->args[0]).static_body;return VISE_OK;}
+    if(hash==vise::natives::ENTITY::IS_ENTITY_IN_AIR){ctx->returns[0]=0;return VISE_OK;}
+    if(hash==vise::natives::ENTITY::SET_ENTITY_DYNAMIC){
+        if(ctx->arg_count!=3 || ctx->args[2]!=1)return VISE_ERR_INVALID_ARG;
+        auto& car=cars.at(ctx->args[0]);++car.dynamic_requests;car.static_body=false;return VISE_OK;
+    }
+    if(hash==vise::natives::ENTITY::GET_ENTITY_VELOCITY){
+        const auto& car=cars.at(ctx->args[0]);
+        if(!car.velocity_available || ctx->arg_count!=3 || std::int32_t(ctx->args[2])!=-1)return VISE_ERR_UNAVAILABLE;
+        ctx->returns[0]=std::bit_cast<std::uint32_t>(car.velocity.x)|(std::uint64_t(std::bit_cast<std::uint32_t>(car.velocity.y))<<32);
+        ctx->returns[1]=std::bit_cast<std::uint32_t>(car.velocity.z);return VISE_OK;
+    }
+    if(hash==vise::natives::ENTITY::SET_ENTITY_VELOCITY){
+        auto& car=cars.at(ctx->args[0]);++car.velocity_writes;
+        if(ctx->arg_count!=4 || std::bit_cast<float>(std::uint32_t(ctx->args[2]))!=car.velocity.x ||
+           std::bit_cast<float>(std::uint32_t(ctx->args[2]>>32))!=car.velocity.y ||
+           std::bit_cast<float>(std::uint32_t(ctx->args[3]))!=-0.05f)return VISE_ERR_INVALID_ARG;
+        car.ignores_wake=false;return VISE_OK;
     }
     if(hash==vise::natives::ENTITY::GET_ENTITY_SPEED){ctx->returns[0]=std::bit_cast<std::uint32_t>(cars[ctx->args[0]].speed);return VISE_OK;}
     if(hash==vise::natives::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING){const auto& car=cars[ctx->args[0]];if(!car.engine_readable)return VISE_ERR_UNAVAILABLE;ctx->returns[0]=car.engine_running;return VISE_OK;}
     if(hash==vise::natives::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS) {ctx->returns[0]=switching;return VISE_OK;}
     if(hash==vise::natives::PLAYER::GET_PLAYERS_LAST_VEHICLE) {ctx->returns[0]=last_vehicle;return VISE_OK;}
+    if(hash==vise::natives::PED::GET_PED_NEARBY_VEHICLES){
+        if(!nearby_available)return VISE_ERR_UNAVAILABLE;
+        if(ctx->arg_count!=3 || !ctx->args[2])return VISE_ERR_INVALID_ARG;
+        nearby_array.assign(5+nearby_cars.size()*2,0);nearby_array[2]=nearby_cars.size();
+        for(std::size_t i=0;i<nearby_cars.size();++i){nearby_array[5+i*2]=nearby_cars[i].lo;nearby_array[6+i*2]=nearby_cars[i].hi;}
+        reinterpret_cast<std::uint64_t*>(ctx->args[2])[0]=reinterpret_cast<std::uintptr_t>(nearby_array.data());return VISE_OK;
+    }
+    if(hash==vise::natives::ENTITY::GET_ENTITY_MODEL){const auto it=cars.find(ctx->args[0]);ctx->returns[0]=it!=cars.end() && it->second.alive?it->second.observation.model:0;return VISE_OK;}
+    if(hash==vise::natives::ENTITY::GET_ENTITY_COORDS){
+        const auto it=scene_positions.find(ctx->args[0]);if(it==scene_positions.end())return VISE_ERR_UNAVAILABLE;
+        ctx->returns[0]=std::bit_cast<std::uint32_t>(it->second.x)|(static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(it->second.y))<<32);
+        ctx->returns[1]=std::bit_cast<std::uint32_t>(it->second.z);return VISE_OK;
+    }
     if(hash==vise::natives::ENTITY::DOES_ENTITY_EXIST) {
         const auto it=cars.find(ctx->args[0]);
         ctx->returns[0]=it!=cars.end() && it->second.alive;return VISE_OK;
@@ -64,6 +114,9 @@ bool observe_vehicle(vise::NativeHandle handle,VehicleObservation& out,bool) noe
     out=it->second.observation;return true;
 }
 bool geometry_bindings_verified() noexcept {return true;}
+bool read_suspension_sample(const GeometryBinding& b,SuspensionSample& out) noexcept {
+    out=cars.at(b.vehicle.handle.lo).travel;return true;
+}
 bool bind_geometry(const VehicleObservation& o,GeometryBinding& out,std::string&) noexcept {
     auto& car=cars[o.handle.lo];
     if(!car.available) return false;
@@ -215,10 +268,15 @@ int main() {
         cars[6].engine_readable=false;for(int i=0;i<45;++i)on_tick(nullptr,.05);
         check(cars[6].value==preset2 && g.air.automatic.state()==AirMotion::Moving,"Unavailable engine native was treated as engine off");
         cars[6].engine_readable=true;cars[6].engine_running=false;on_tick(nullptr,.05);
+        for(int i=0;i<9;++i)on_tick(nullptr,.05);
+        check(cars[6].value==preset2 && !g.air.transition.active(),"Engine-off animation started before 0.5 seconds");
+        on_tick(nullptr,.05);
         check(g.air.automatic.state()==AirMotion::Parked && g.air.transition.active() && cars[6].value!=preset3,"Engine-off preset was not a smooth transition");
         occupied=0;for(int i=0;i<55;++i)on_tick(nullptr,.05);
         check(cars[6].value==preset3,"Parked transition stopped after leaving the vehicle");
-        cars[6].engine_running=true;cars[6].speed=0;for(int i=0;i<55;++i)on_tick(nullptr,.05);
+        cars[6].engine_running=true;cars[6].speed=0;for(int i=0;i<10;++i)on_tick(nullptr,.05);
+        check(cars[6].value==preset3,"Retained car started raising before the restart delay");
+        for(int i=0;i<45;++i)on_tick(nullptr,.05);
         check(cars[6].value==preset1,"Restart at rest did not return to stopped preset");
         cars[6].speed=2;for(int i=0;i<55;++i)on_tick(nullptr,.05);
         check(cars[6].value==preset2,"Restart did not recover moving preset");
@@ -266,6 +324,91 @@ int main() {
             tick_air_vehicle(air,binding,profile,sleepy.observation,applied,.05,false);
             check(sleepy.body_pose==high,"Same-preset apply could not wake a body stuck at an old pose");
         }
+        // First appearance: never entered, never returned as the last vehicle.
+        invalidate_selection();g.retained.clear();occupied=0;last_vehicle=0;scene_positions[active_ped]={0,0,0};
+        g.air_store=std::make_unique<AirfitStore>(g.store->directory()/"discovery-air");
+        const Profile delivered{-60,-40,30,20,-10,5,110,105,115,120};
+        make_car(10,1001,"DELIVER");make_car(11,1001,"NPC");make_car(12,1002,"FAR");make_car(13,1003,"AIRONLY");
+        make_car(14,1004,"BIKE");cars[14].observation.wheel_count=2;
+        make_car(15,1005,"DELAYED");cars[15].readable=false;cars[15].available=false;
+        make_car(16,1006,"BROKEN");
+        make_car(21,1021,"WAKEINIT");cars[21].available=false;cars[21].initialize_on_wake=true;scene_positions[21]={10,0,0};
+        for(auto id:{10,11,13,14,15,16})scene_positions[id]={10,0,0};scene_positions[12]={200,0,0};
+        cars[10].sleepy_physics=true;cars[13].sleepy_physics=true;cars[13].engine_running=false;
+        for(const VehicleIdentity id:std::array<VehicleIdentity,4>{{{1001,"DELIVER"},{1002,"FAR"},{1004,"BIKE"},{1005,"DELAYED"}}})g.store->save(id,delivered);
+        g.store->save({1021,"WAKEINIT"},delivered);
+        {std::ofstream broken(g.store->path_for({1006,"BROKEN"}),std::ios::binary);broken<<"schema=4\n";}
+        const Stance parked_pose={-90,-10,20,-80,-5,10};
+        g.air_store->save_preset({1003,"AIRONLY"},2,parked_pose);
+        AirConfig air_only;air_only.automatic=true;air_only.parked=2;air_only.duration_ms=250;g.air_store->save_settings({1003,"AIRONLY"},air_only);
+        nearby_cars={{16,0},{10,0},{11,0},{12,0},{13,0},{14,0},{15,0},{10,0},{21,0}};
+        g.discovery_dirty=true;step();for(int i=0;i<12;++i)on_tick(nullptr,.05);
+        check(cars[10].value==delivered && cars[10].body_pose==delivered,"Unentered delivered car did not apply/wake its saved profile");
+        check(!g.identity && occupied==0 && last_vehicle==0,"Nearby discovery changed the UI selection or needed a last-vehicle hint");
+        check(cars[11].writes==0 && cars[11].wakes==0,"An NPC of the same model but a different plate was tuned or woken");
+        check(cars[12].writes==0 && cars[14].writes==0 && cars[16].writes==0,"Far/model-wide bike/corrupt candidates were tuned");
+        check(cars[13].value==with_stance({},parked_pose) && !g.store->load({1003,"AIRONLY"}),"Airfit-only automatic car required a base profile or player entry");
+        check(cars[15].writes==0,"An unreadable spawn was bound too early");
+        check(cars[21].value==delivered && cars[21].available,"A sleeping first spawn never initialized its wheels without entry");
+        check(std::count_if(g.retained.begin(),g.retained.end(),[](const auto& entry){return entry.observation.handle.lo==10;})==1,"Nearby duplicate handles created duplicate ownership");
+        cars[15].readable=true;step();check(cars[15].writes==0,"Half-built geometry was modified");
+        cars[15].available=true;step();check(cars[15].value==delivered,"Delayed wheel initialization never retried without entry");
+        scene_positions[12]={90,0,0};step();check(cars[12].value==delivered,"A saved car moving into range stayed undiscovered");
+        make_car(17,1007,"SEATED");scene_positions[17]={12,0,0};g.store->save({1007,"SEATED"},delivered);
+        make_car(18,1018,"CURRENT");occupied=18;step();const auto ui_epoch=g.selection.stamp(Command::Status);nearby_cars.push_back({17,0});g.discovery_dirty=true;step();
+        check(cars[17].value==delivered && g.observation.handle.lo==18 && g.selection.accepts(ui_epoch),"Discovery stole the current car's UI epoch");
+        cars[10].generation++;cars[10].observation.address+=1000;cars[10].observation.component+=1000;cars[10].value={};
+        step();step();check(cars[10].value==delivered,"Recreated delivered instance was not reacquired safely");
+        nearby_available=false;cars[10].value={};step();check(cars[10].value==delivered,"Unavailable nearby native broke existing retained maintenance");
+        nearby_available=true;
+        make_car(19,1019,"MANUAL");scene_positions[19]={10,0,0};nearby_cars.push_back({19,0});
+        g.air_store->save_preset({1019,"MANUAL"},0,parked_pose);g.discovery_dirty=true;step();
+        check(cars[19].writes==0,"A manual-only preset was arbitrarily selected before entry");
+        make_car(20,1020,"EXTERNAL");scene_positions[20]={10,0,0};nearby_cars.push_back({20,0});step();
+        g.store->save({1020,"EXTERNAL"},delivered);
+        for(int i=0;i<50;++i)on_tick(nullptr,.05);
+        check(cars[20].value==delivered,"An externally added profile never refreshed into the discovery index");
+        // A delivery can expose a temporary plate before the final saved one.
+        // Never borrow a profile until both model and normalized plate match.
+        make_car(22,1022,"TEMP  01");scene_positions[22]={15,0,0};nearby_cars.push_back({22,0});
+        g.store->save({1022,"FINAL 01"},delivered);g.discovery_dirty=true;step();
+        check(!cars[22].writes && !cars[22].wakes,"Temporary delivery plate inherited a different car's setup");
+        cars[22].observation.plate="FINAL 01";step();
+        check(cars[22].value==delivered,"Final delivery plate was not revisited after initial mismatch");
+        // The script can program all four wheels while the delivery still
+        // owns a static body. No subsequent change of stance wakes it.
+        make_car(23,1023,"SHIP");auto& shipment=cars[23];scene_positions[23]={12,0,0};
+        nearby_cars.push_back({23,0});shipment.sleepy_physics=true;shipment.static_body=true;
+        shipment.waiting_for_collision=true;g.store->save({1023,"SHIP"},delivered);
+        g.discovery_dirty=true;step();
+        const auto run_frames=[](int n){for(int i=0;i<n;++i)on_tick(nullptr,.05);};
+        run_frames(60);
+        check(shipment.value==delivered && shipment.body_pose!=delivered && !shipment.dynamic_requests,"Delivery was forced before world collision was ready");
+        shipment.waiting_for_collision=false;shipment.attached=true;run_frames(30);
+        check(!shipment.dynamic_requests,"Attached delivery was made dynamic");
+        shipment.attached=false;shipment.speed=3;run_frames(30);
+        check(!shipment.dynamic_requests,"Moving delivery was made dynamic");
+        shipment.speed=0;run_frames(70);
+        check(shipment.body_pose==delivered && shipment.dynamic_requests==1,"Static delivery remained asleep after handoff");
+        run_frames(60);const auto resting_wakes=shipment.wakes;run_frames(90);
+        check(shipment.wakes==resting_wakes && shipment.dynamic_requests==1,"Finished delivery was continuously reactivated");
+        // Captured at first delivery: the same unequal pair persisted on
+        // every corner even after successful SET_ENTITY_DYNAMIC + wake.
+        const SuspensionSample frozen={{{.11073f,.10321f,.11073f,.10321f},{.11335f,.10574f,.11335f,.10574f},
+            {.11832f,.11052f,.11832f,.11052f},{.11810f,.11030f,.11810f,.11030f}}};
+        for(int id=24;id<=29;++id){
+            make_car(id,1000+id,"TEST");scene_positions[id]={9,0,0};nearby_cars.push_back({std::uint64_t(id),0});
+            auto& car=cars[id];car.static_body=car.sleepy_physics=car.ignores_wake=true;
+            car.velocity={.002f,-.003f,0};car.travel=frozen;g.store->save({car.observation.model,"TEST"},delivered);
+        }
+        cars[25].travel={};cars[26].velocity_available=false;cars[27].velocity.x=.5f;
+        cars[28].attached=true;
+        g.discovery_dirty=true;step();
+        for(int i=0;i<120;++i){cars[29].travel[0][0]+=.00001f;on_tick(nullptr,.05);}
+        check(cars[24].body_pose==delivered && cars[24].velocity_writes==1,"Stale parked suspension did not receive exactly one vertical wake");
+        for(int id=25;id<=29;++id)check(!cars[id].velocity_writes,"Unexpected nudge on settled, unreadable, moving, attached or changing car");
+        run_frames(80);check(cars[24].velocity_writes==1 && !shipment.velocity_writes,"Repeated or unnecessary parked nudge");
+        nearby_cars.clear();scene_positions.clear();g.retained.clear();g.air_store.reset();
         for(const VehicleIdentity identity:std::array<VehicleIdentity,3>{{{123,"CAR A"},{456,"LATEIO"},{789,"LATERIG"}}})
             g.store->erase(identity);
         const auto test_directory=g.store->directory();

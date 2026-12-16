@@ -1,7 +1,19 @@
 # Changelog
 
-## Unreleased — Airfit physics wake and F6/phone safety
+## v0.8.3-alpha.1 — Saved cars at first appearance, Airfit and phone bundle
 
+- Ship one Windows ZIP containing VI-Stance, F6, the optional phone interface
+  and its matching car/rim tables and pictures. Official VISE remains separate.
+- Detect streamed four-wheel cars within 100 m by exact model and plate before
+  entry. Retry late wheel initialization and support automatic Airfit without a
+  base profile. Do not select nearby cars in F6 or apply model-wide bike profiles.
+- Recheck stationary deliveries after handoff. If normal activation leaves all
+  four suspension histories frozen, try one guarded vertical wake (-0.05 m/s).
+  In-game tests confirmed a personal car at startup and a fresh Scooter Bros
+  delivery. The successful delivery used the normal wake; the extra vertical
+  wake has only been verified in simulation.
+- Wait 0.5 s after engine shutdown and restart before automatic preset changes.
+  Cancel brief reversals and respect manual input during the delay.
 - Keep suspension physics active throughout both axle phases, then for a bounded
   0.5 s settling period, so a stopped car reaches the selected pose without a
   throttle nudge. Covers Front first, Rear first and All four, up and down.

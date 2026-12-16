@@ -71,6 +71,9 @@ returns all four wheel dimension fields to 100%;
 Delete also removes the saved profile. Reload explicitly replaces unsaved edits
 with the saved profile. A new/spawned instance loads its saved model + plate
 profile on first entry or when exposed by the game's last-player-vehicle native.
+Streamed four-wheel cars returned by the nearby vehicle query can also load
+their settings before first entry, within 100 m of the active player. This does
+not select the car in the UI. See [first appearance](geometry.md#first-appearance).
 Read errors are retried without substituting a zero-offset profile. Initially
 unavailable geometry retains its selected profile for later application on foot.
 Despawned instances are discarded, not kept alive. A different plate remains a

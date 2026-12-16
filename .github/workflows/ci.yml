@@ -19,5 +19,7 @@ jobs:
         run: ./build/Release/ui_runtime_tests.exe ./build/official-vise/plugins/vise-luau.asi ./ui/vi_stance.luau
       - name: F6 survives an optional phone runtime failure (official Lua)
         run: ./build/Release/ui_runtime_tests.exe ./build/official-vise/plugins/vise-luau.asi ./ui/vi_stance.luau broken-phone
-      - name: Verify release archive excludes VISE runtime/menu components
+      - name: Fetch checksum-pinned phone pictures and tables
+        run: python tools/fetch_phone_assets.py
+      - name: Verify combined F6 and phone ZIP excludes VISE runtime/menu components
         run: python tools/package_release.py

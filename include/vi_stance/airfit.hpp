@@ -37,16 +37,20 @@ enum class AirMotion { Unknown, Stopped, Moving, Parked };
 class AirAutomatic {
 public:
     std::optional<AirMotion> update(double speed_mps,double dt,bool engine_running=true) noexcept;
-    void reset() noexcept {state_=AirMotion::Unknown;stopped_time_=0;manual_=false;}
-    void manual_override() noexcept {manual_=true;}
+    void reset() noexcept {*this=AirAutomatic{};}
+    void manual_override() noexcept {manual_=true;manual_during_delay_=engine_delay_.has_value();}
     bool manual() const noexcept{return manual_;}
     AirMotion state() const noexcept{return state_;}
 private:
     AirMotion state_=AirMotion::Unknown;double stopped_time_{};bool manual_{};
+    std::optional<bool> engine_running_;
+    std::optional<double> engine_delay_;
+    bool manual_during_delay_{};
 };
 class AirfitStore {
 public:
     explicit AirfitStore(std::filesystem::path home):home_(std::move(home)){}
+    const std::filesystem::path& directory() const noexcept {return home_;}
     AirConfig load(const VehicleIdentity&) const;
     void save_preset(const VehicleIdentity&,int,const Stance&) const;
     void save_settings(const VehicleIdentity&,const AirConfig&) const;
